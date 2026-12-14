@@ -3,6 +3,8 @@
 
 node_modules
 dist
+target/
+tsc-trace/
 .git
 .github
 .env

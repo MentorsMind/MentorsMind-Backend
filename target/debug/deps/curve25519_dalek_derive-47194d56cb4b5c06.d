@@ -1,6 +1,0 @@
-/home/abujulaybeeb/Documents/Drips/Drips 7/MentorsMind-Backend/target/debug/deps/curve25519_dalek_derive-47194d56cb4b5c06.d: /home/abujulaybeeb/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/curve25519-dalek-derive-0.1.1/src/lib.rs /home/abujulaybeeb/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/curve25519-dalek-derive-0.1.1/src/../README.md
-
-/home/abujulaybeeb/Documents/Drips/Drips 7/MentorsMind-Backend/target/debug/deps/libcurve25519_dalek_derive-47194d56cb4b5c06.so: /home/abujulaybeeb/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/curve25519-dalek-derive-0.1.1/src/lib.rs /home/abujulaybeeb/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/curve25519-dalek-derive-0.1.1/src/../README.md
-
-/home/abujulaybeeb/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/curve25519-dalek-derive-0.1.1/src/lib.rs:
-/home/abujulaybeeb/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/curve25519-dalek-derive-0.1.1/src/../README.md:

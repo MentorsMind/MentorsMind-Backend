@@ -8,8 +8,8 @@ WORKDIR /app
 # Install pnpm (matches local toolchain)
 RUN npm install -g pnpm@9
 
-COPY package.json pnpm-lock.yaml* package-lock.json* ./
-RUN pnpm install --frozen-lockfile || npm install
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY . .
 RUN pnpm run build

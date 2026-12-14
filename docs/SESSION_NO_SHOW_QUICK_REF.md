@@ -4,7 +4,6 @@
 
 - **Full Policy**: [SESSION_NO_SHOW_POLICY.md](./SESSION_NO_SHOW_POLICY.md)
 - **Setup Guide**: [SESSION_NO_SHOW_SETUP.md](./SESSION_NO_SHOW_SETUP.md)
-- **Implementation**: [../IMPLEMENTATION_SUMMARY.md](../IMPLEMENTATION_SUMMARY.md)
 
 ---
 

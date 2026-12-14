@@ -22,6 +22,6 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node", "jest"]
   },
-  "include": ["src/**/*", "check-routers.ts"],
+  "include": ["src/**/*"],
   "exclude": ["node_modules", "dist"]
 }

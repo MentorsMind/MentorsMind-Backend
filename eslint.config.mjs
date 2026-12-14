@@ -43,9 +43,9 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'node_modules/**',
-      'jest.config.js',
+      'target/**',
+      'tsc-trace/**',
       'jest.config.ts',
-      'jest.ws.config.ts',
       'jest.unit.config.ts',
       '**/*.test.ts',
       'src/**/__tests__/**',
