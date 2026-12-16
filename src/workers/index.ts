@@ -44,6 +44,10 @@ import {
     startRetentionEnforcementWorker,
     stopRetentionEnforcementWorker,
 } from './retention-enforcement.worker';
+import {
+    startOutboxWorker,
+    stopOutboxWorker,
+} from './outbox.worker';
 
 function registerWorkerLifecycleLogging(worker: Worker): Worker {
     let jobsCompleted = 0;
@@ -141,7 +145,7 @@ logger.info('[Workers] Queue name validation passed', {
     validatedQueues: REQUIRED_QUEUE_NAMES.length,
 });
 
-[
+export const ALL_WORKERS: Worker[] = [
     emailWorker,
     paymentWorker,
     escrowReleaseWorker,
@@ -164,15 +168,9 @@ logger.info('[Workers] Queue name validation passed', {
     onboardingNudgeWorker,
     taxReportingWorker,
     authAttemptWorker,
-    accountDeletionWorker,
-    analyticsPipelineWorker,
-    dynamicWorker,
-    parallelEtlWorker,
-    reputationSyncWorker,
-    scalingOptimizerWorker,
-    securityAnalysisWorker,
-    vestingSyncWorker,
-].forEach(registerWorkerLifecycleLogging);
+];
+
+ALL_WORKERS.forEach(registerWorkerLifecycleLogging);
 
 export {
     emailWorker,
@@ -194,6 +192,8 @@ export {
     qualityScoreWorker,
     startRetentionEnforcementWorker,
     stopRetentionEnforcementWorker,
+    startOutboxWorker,
+    stopOutboxWorker,
     recordingCleanupWorker,
     analyticsRefreshWorker,
     insightGenerationWorker,

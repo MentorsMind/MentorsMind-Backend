@@ -58,6 +58,8 @@ import {
   stopScheduler,
   startRetentionEnforcementWorker,
   stopRetentionEnforcementWorker,
+  startOutboxWorker,
+  stopOutboxWorker,
 } from "./workers";
 import { initializeEmailTemplates } from "./services/template-initializer.service";
 import { logger } from "./utils/logger.utils";
@@ -155,6 +157,7 @@ startScheduler().catch((err) => {
   logger.error("Failed to start job scheduler", { error: err });
 });
 startRetentionEnforcementWorker();
+startOutboxWorker();
 
 // Subscribe to feature-flag update events so this instance's in-memory
 // flag cache invalidates within ~2s of any instance changing a flag
@@ -166,9 +169,14 @@ subscribeToFeatureFlagUpdates().catch((err) => {
 initializeCollaborationSocket(server);
 
 // Initialize GraphQL server
-initializeGraphQL(app).catch((err) => {
-  logger.error("Failed to initialize GraphQL server", { error: err });
-});
+let apolloServer: Awaited<ReturnType<typeof initializeGraphQL>> | null = null;
+initializeGraphQL(app)
+  .then((instance) => {
+    apolloServer = instance;
+  })
+  .catch((err) => {
+    logger.error("Failed to initialize GraphQL server", { error: err });
+  });
 
 // Start pool monitor
 startPoolMonitor();
@@ -233,7 +241,10 @@ async function shutdown(signal: string) {
     taxReportingWorker.close(),
     stopScheduler(),
     stopRetentionEnforcementWorker(),
+    stopOutboxWorker(),
     Promise.resolve(stopPoolMonitor()),
+    Promise.resolve(stopPoolMonitoring()),
+    apolloServer ? apolloServer.stop() : Promise.resolve(),
     pool.end(),
     redis.quit(),
   ]);

@@ -84,28 +84,19 @@ class BackupJob {
 
   /** Daily full backup — every day at 2 AM UTC */
   private startDailyFullBackup(): void {
-    try {      const job = new CronJob("0 2 * * *", async () => {
-        logInfo("Running scheduled daily full backup");
-        const start = Date.now();
-        const result = await BackupService.runFullBackup();
-        recordBackupOperation(
-          "full",
-          (Date.now() - start) / 1000,
-          result.status === "completed" ? "success" : "failure",
-          result.size,
-        );
-        if (result.status === "completed") {
-          logInfo("Daily full backup completed", {
-            jobId: result.id,
-            size: result.size,
-            duration: result.duration,
-          });
-          const verification = await BackupService.verifyBackup(result.id);
-          if (!verification.valid) {
+    try {
+      const job = new CronJob("0 2 * * *", async () => {
         this.jobRunning.set("daily-full-backup", true);
         try {
           logInfo("Running scheduled daily full backup");
+          const start = Date.now();
           const result = await BackupService.runFullBackup();
+          recordBackupOperation(
+            "full",
+            (Date.now() - start) / 1000,
+            result.status === "completed" ? "success" : "failure",
+            result.size,
+          );
           if (result.status === "completed") {
             logInfo("Daily full backup completed", {
               jobId: result.id,
@@ -150,29 +141,19 @@ class BackupJob {
 
   /** Hourly WAL archiving */
   private startHourlyWALBackup(): void {
-    try {      const job = new CronJob("0 * * * *", async () => {
-        logInfo("Running scheduled WAL backup");
-        const start = Date.now();
-        const result = await BackupService.runWALBackup();
-        recordBackupOperation(
-          "wal",
-          (Date.now() - start) / 1000,
-          result.status === "completed" ? "success" : "failure",
-          result.size,
-        );
-        if (result.status === "failed") {
-          const err = new Error(
-            `WAL backup failed: ${result.error ?? "unknown"}`,
-          );
-          logError(err, "high", { jobId: result.id });
-          alertAdmins(
-            "WAL backup failed",
-            `WAL backup job ${result.id} failed: ${result.error ?? "unknown"}`,
-          );
+    try {
+      const job = new CronJob("0 * * * *", async () => {
         this.jobRunning.set("hourly-wal-backup", true);
         try {
           logInfo("Running scheduled WAL backup");
+          const start = Date.now();
           const result = await BackupService.runWALBackup();
+          recordBackupOperation(
+            "wal",
+            (Date.now() - start) / 1000,
+            result.status === "completed" ? "success" : "failure",
+            result.size,
+          );
           if (result.status === "failed") {
             const err = new Error(
               `WAL backup failed: ${result.error ?? "unknown"}`,
@@ -200,29 +181,28 @@ class BackupJob {
 
   /** Daily retention cleanup — every day at 3 AM UTC */
   private startDailyRetentionCleanup(): void {
-    try {      const job = new CronJob("0 3 * * *", async () => {
-        logInfo("Running backup retention cleanup");
-        const start = Date.now();
-        try {
-          const { removed } = await BackupService.applyRetentionPolicy();
-          recordBackupOperation(
-            "retention",
-            (Date.now() - start) / 1000,
-            "success",
-          );
-          logInfo("Backup retention cleanup completed", { removed });
-        } catch (error) {
-          recordBackupOperation(
-            "retention",
-            (Date.now() - start) / 1000,
-            "failure",
-          );
-          throw error;
+    try {
+      const job = new CronJob("0 3 * * *", async () => {
         this.jobRunning.set("daily-retention-cleanup", true);
         try {
           logInfo("Running backup retention cleanup");
-          const { removed } = await BackupService.applyRetentionPolicy();
-          logInfo("Backup retention cleanup completed", { removed });
+          const start = Date.now();
+          try {
+            const { removed } = await BackupService.applyRetentionPolicy();
+            recordBackupOperation(
+              "retention",
+              (Date.now() - start) / 1000,
+              "success",
+            );
+            logInfo("Backup retention cleanup completed", { removed });
+          } catch (error) {
+            recordBackupOperation(
+              "retention",
+              (Date.now() - start) / 1000,
+              "failure",
+            );
+            throw error;
+          }
         } finally {
           this.jobRunning.set("daily-retention-cleanup", false);
         }
@@ -265,23 +245,45 @@ class BackupJob {
         });
 
         waitPromises.push(
-          new Promise<void>((resolve) => {
+          new Promise<void>((resolve, reject) => {
             const deadline = Date.now() + GRACEFUL_STOP_TIMEOUT_MS;
-            const interval = setInterval(() => {
-              if (!this.jobRunning.get(name)) {
+            let interval: ReturnType<typeof setInterval> | undefined;
+
+            const cleanup = (): void => {
+              if (interval !== undefined) {
                 clearInterval(interval);
-                logInfo(`Backup job "${name}" finished — proceeding with stop`);
-                resolve();
-              } else if (Date.now() >= deadline) {
-                clearInterval(interval);
-                logWarning(
-                  `Force-stopping backup job "${name}" after ${GRACEFUL_STOP_TIMEOUT_MS}ms — ` +
-                    "a partial backup artefact may exist; check S3/local storage and backup_log.",
-                  { jobName: name, timeoutMs: GRACEFUL_STOP_TIMEOUT_MS },
-                );
-                resolve();
+                interval = undefined;
               }
-            }, POLL_INTERVAL_MS);
+            };
+
+            try {
+              interval = setInterval(() => {
+                try {
+                  if (!this.jobRunning.get(name)) {
+                    cleanup();
+                    logInfo(`Backup job "${name}" finished — proceeding with stop`);
+                    resolve();
+                  } else if (Date.now() >= deadline) {
+                    cleanup();
+                    logWarning(
+                      `Force-stopping backup job "${name}" after ${GRACEFUL_STOP_TIMEOUT_MS}ms — ` +
+                        "a partial backup artefact may exist; check S3/local storage and backup_log.",
+                      { jobName: name, timeoutMs: GRACEFUL_STOP_TIMEOUT_MS },
+                    );
+                    resolve();
+                  }
+                } catch (err) {
+                  cleanup();
+                  reject(err);
+                }
+              }, POLL_INTERVAL_MS);
+
+              // Do not keep the event loop alive solely for this polling timer.
+              interval.unref?.();
+            } catch (err) {
+              cleanup();
+              reject(err);
+            }
           }),
         );
       }
