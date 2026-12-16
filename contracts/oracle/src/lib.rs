@@ -1,8 +1,27 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contractclient, contractimpl, contracttype, symbol_short, Address, Env, IntoVal,
-    Symbol, Vec,
+    contract, contractclient, contracterror, contractimpl, contracttype, symbol_short, Address,
+    Env, IntoVal, Symbol, Vec,
 };
+
+// ---------------------------------------------------------------------------
+// Error enum
+// ---------------------------------------------------------------------------
+
+/// Errors returned by the oracle's internal price-aggregation helpers.
+///
+/// These replace the previous panicking `.unwrap()` calls on `Vec::get`, so
+/// that malformed or empty price vectors produce a checked, recoverable error
+/// instead of a WASM trap.
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum OracleError {
+    /// The supplied price vector was empty, so a median is undefined.
+    EmptyPriceVector = 1,
+    /// A `Vec::get` lookup fell outside the vector's bounds.
+    IndexOutOfBounds = 2,
+}
 
 // ---------------------------------------------------------------------------
 // Storage key constants
@@ -354,8 +373,10 @@ impl OracleContract {
         }
         env.storage().persistent().set(&key, &points);
 
-        // Recompute TWAP.
-        Self::_update_twap(&env, &asset, &points);
+        // Recompute TWAP. `points` always holds at least the price just
+        // appended, so the window invariants hold and this never fails; a
+        // failure must not abort an otherwise valid price submission.
+        let _ = Self::_update_twap(&env, &asset, &points);
 
         env.events().publish(
             (symbol_short!("oracle"), symbol_short!("price_upd"), asset),
@@ -395,7 +416,14 @@ impl OracleContract {
                 last_updated = p.timestamp;
             }
         }
-        (Self::median(prices), last_updated)
+        // `points` is non-empty (guarded above), so `prices` is non-empty and
+        // the median is always defined. Fall back to a zero price — which
+        // callers treat as "no valid price" — should that invariant ever break.
+        let price = match Self::median(prices) {
+            Ok(p) => p,
+            Err(_) => 0,
+        };
+        (price, last_updated)
     }
 
     /// Return the current TWAP for `asset`.
@@ -557,8 +585,13 @@ impl OracleContract {
             };
         }
 
-        // Compute overall median.
-        let aggregated = Self::median(all_prices);
+        // Compute overall median. `all_prices` always contains at least the
+        // primary price, so the median is always defined; fall back to the
+        // primary price should that invariant ever break.
+        let aggregated = match Self::median(all_prices) {
+            Ok(p) => p,
+            Err(_) => primary_price,
+        };
 
         // Validate divergence from primary TWAP.
         let is_valid = if primary_twap > 0 {
@@ -595,15 +628,20 @@ impl OracleContract {
     // Private helpers
     // -----------------------------------------------------------------------
 
-    fn median(mut values: Vec<i128>) -> i128 {
+    fn median(mut values: Vec<i128>) -> Result<i128, OracleError> {
         let n = values.len();
+        if n == 0 {
+            return Err(OracleError::EmptyPriceVector);
+        }
         // Bubble sort (small n, no alloc).
         let mut i = 0;
         while i < n {
             let mut j = 0;
             while j + 1 < n - i {
-                let a = values.get(j).unwrap();
-                let b = values.get(j + 1).unwrap();
+                let a = values.get(j).ok_or(OracleError::IndexOutOfBounds)?;
+                let b = values
+                    .get(j + 1)
+                    .ok_or(OracleError::IndexOutOfBounds)?;
                 if a > b {
                     values.set(j, b);
                     values.set(j + 1, a);
@@ -612,7 +650,7 @@ impl OracleContract {
             }
             i += 1;
         }
-        values.get(n / 2).unwrap()
+        values.get(n / 2).ok_or(OracleError::IndexOutOfBounds)
     }
 
     /// Recompute the TWAP from the stored rolling window.
@@ -622,10 +660,14 @@ impl OracleContract {
     /// Each price point is weighted by the time it was "active" — the gap
     /// to the next observation.  Requires at least 2 points with distinct
     /// timestamps.
-    fn _update_twap(env: &Env, asset: &Symbol, points: &Vec<PricePoint>) {
+    fn _update_twap(
+        env: &Env,
+        asset: &Symbol,
+        points: &Vec<PricePoint>,
+    ) -> Result<(), OracleError> {
         let n = points.len();
         if n < 2 {
-            return;
+            return Ok(());
         }
 
         let start = if n > TWAP_WINDOW { n - TWAP_WINDOW } else { 0 };
@@ -635,8 +677,10 @@ impl OracleContract {
 
         let mut i = start;
         while i + 1 < n {
-            let p0 = points.get(i).unwrap();
-            let p1 = points.get(i + 1).unwrap();
+            let p0 = points.get(i).ok_or(OracleError::IndexOutOfBounds)?;
+            let p1 = points
+                .get(i + 1)
+                .ok_or(OracleError::IndexOutOfBounds)?;
             if p1.timestamp > p0.timestamp {
                 let dt = (p1.timestamp - p0.timestamp) as i128;
                 cumulative = cumulative
@@ -650,14 +694,16 @@ impl OracleContract {
         }
 
         if total_elapsed == 0 {
-            return;
+            return Ok(());
         }
 
         let twap = cumulative
             .checked_div(total_elapsed as i128)
             .unwrap_or(0);
 
-        let last = points.get(n - 1).unwrap();
+        let last = points
+            .get(n - 1)
+            .ok_or(OracleError::IndexOutOfBounds)?;
         let twap_state = TwapState {
             cumulative_price: cumulative,
             last_timestamp: last.timestamp,
@@ -667,6 +713,7 @@ impl OracleContract {
 
         let twap_key = (symbol_short!("TWAP"), asset.clone());
         env.storage().persistent().set(&twap_key, &twap_state);
+        Ok(())
     }
 
     fn is_feeder(env: &Env, feeder: &Address) -> bool {
@@ -717,5 +764,53 @@ mod tests {
 
         let asset = Symbol::new(&env, "XLM");
         assert!(client.is_price_stale(&asset));
+    }
+
+    #[test]
+    fn test_median_empty_vector_returns_error() {
+        let env = Env::default();
+        let empty: Vec<i128> = Vec::new(&env);
+        assert_eq!(
+            OracleContract::median(empty),
+            Err(OracleError::EmptyPriceVector)
+        );
+    }
+
+    #[test]
+    fn test_median_single_element_returns_that_element() {
+        let env = Env::default();
+        let mut values: Vec<i128> = Vec::new(&env);
+        values.push_back(42i128);
+        assert_eq!(OracleContract::median(values), Ok(42));
+    }
+
+    #[test]
+    fn test_median_sorts_unsorted_values() {
+        let env = Env::default();
+        let mut values: Vec<i128> = Vec::new(&env);
+        values.push_back(30i128);
+        values.push_back(10i128);
+        values.push_back(20i128);
+        assert_eq!(OracleContract::median(values), Ok(20));
+    }
+
+    #[test]
+    fn test_update_twap_empty_vector_is_noop() {
+        let env = Env::default();
+        let asset = Symbol::new(&env, "XLM");
+        let empty: Vec<PricePoint> = Vec::new(&env);
+        assert_eq!(OracleContract::_update_twap(&env, &asset, &empty), Ok(()));
+    }
+
+    #[test]
+    fn test_update_twap_single_element_is_noop() {
+        let env = Env::default();
+        let asset = Symbol::new(&env, "XLM");
+        let mut points: Vec<PricePoint> = Vec::new(&env);
+        points.push_back(PricePoint {
+            price: 100,
+            timestamp: 1,
+        });
+        assert_eq!(OracleContract::_update_twap(&env, &asset, &points), Ok(()));
     }
 }
