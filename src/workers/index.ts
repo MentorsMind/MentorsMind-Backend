@@ -91,6 +91,8 @@ function registerWorkerLifecycleLogging(worker: Worker): Worker {
 // Startup assertion: verify all queue names used by workers exist in QUEUE_NAMES
 const REQUIRED_QUEUE_NAMES = [
     'EMAIL',
+    'ACCOUNT_DELETION',
+    'WEBHOOK_DELIVERY',
     'PAYMENT_POLL',
     'ESCROW_RELEASE',
     'REPORT',
@@ -103,6 +105,7 @@ const REQUIRED_QUEUE_NAMES = [
     'MAINTENANCE',
     'TRANSCRIPTION',
     'DOMAIN_EVENTS',
+    'QUALITY_SCORE',
     'RECORDING_CLEANUP',
     'ANALYTICS_REFRESH',
     'INSIGHT_GENERATION',
@@ -110,6 +113,7 @@ const REQUIRED_QUEUE_NAMES = [
     'ONBOARDING_NUDGE',
     'TAX_REPORTING',
     'REPUTATION_SYNC',
+    'VESTING_SYNC',
     'AUTH_ATTEMPT',
     'RETENTION_ENFORCEMENT',
 ] as const;

@@ -1,7 +1,7 @@
 import { Queue } from "bullmq";
-import { redisConnection, defaultJobOptions } from "./queue.config";
+import { redisConnection, defaultJobOptions, QUEUE_NAMES } from "./queue.config";
 
-export const ACCOUNT_DELETION_QUEUE = "account-deletion-queue";
+export const ACCOUNT_DELETION_QUEUE = QUEUE_NAMES.ACCOUNT_DELETION;
 
 export interface AccountDeletionJobData {
   jobType: "account-deletion";

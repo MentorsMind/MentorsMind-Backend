@@ -11,9 +11,7 @@ export interface WebhookDeliveryJobData {
   attemptNumber: number;
 }
 
-// Register the queue name in the central registry at runtime
-// (QUEUE_NAMES is a const object; we extend it via module augmentation below)
-export const WEBHOOK_QUEUE_NAME = 'webhook-delivery-queue';
+export const WEBHOOK_QUEUE_NAME = QUEUE_NAMES.WEBHOOK_DELIVERY;
 
 export const webhookQueue = new Queue<WebhookDeliveryJobData>(WEBHOOK_QUEUE_NAME, {
   connection: redisConnection,

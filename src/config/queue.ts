@@ -37,6 +37,8 @@ export const defaultJobOptions: DefaultJobOptions = {
 /** Centralised queue name registry — single source of truth. */
 export const QUEUE_NAMES = {
   EMAIL: "email-queue",
+  ACCOUNT_DELETION: "account-deletion-queue",
+  WEBHOOK_DELIVERY: "webhook-delivery-queue",
   STELLAR_TX: "stellar-tx-queue",
   ESCROW_CHECK: "escrow-check-queue",
   ESCROW_RELEASE: "escrow-release-queue",
