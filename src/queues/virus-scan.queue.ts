@@ -1,5 +1,6 @@
 ﻿import { exec } from 'child_process';
 import { promisify } from 'util';
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -44,9 +45,17 @@ export const virusScanWorker = new Worker(
       const response = await s3.send(getCommand);
       const chunks: Uint8Array[] = [];
       
-      // @ts-ignore - response.Body is a readable stream
-      for await (const chunk of response.Body) {
-        chunks.push(chunk);
+      if (!response.Body) {
+        throw new Error('S3 GetObject response has no Body');
+      }
+      
+      if (typeof response.Body.transformToByteArray === 'function') {
+        const bytes = await response.Body.transformToByteArray();
+        chunks.push(bytes);
+      } else {
+        for await (const chunk of response.Body as AsyncIterable<Uint8Array>) {
+          chunks.push(chunk);
+        }
       }
       
       const fileBuffer = Buffer.concat(chunks);
@@ -136,7 +145,7 @@ async function scanWithClamAV(fileBuffer: Buffer): Promise<'clean' | 'infected' 
         try {
     // Create a temporary file for scanning
     const tempDir = os.tmpdir();
-    const tempFilePath = path.join(tempDir, `scan_${Date.now()}_${Math.random().toString(36).substring(7)}`);
+    const tempFilePath = path.join(tempDir, `scan_${Date.now()}_${randomUUID()}`);
     
     fs.writeFileSync(tempFilePath, fileBuffer);
     

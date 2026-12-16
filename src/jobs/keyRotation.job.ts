@@ -71,6 +71,7 @@ class KeyRotationJob {
           logger.warn("Failed to refresh JWT rotation lock heartbeat", { error: err });
         }
       }, 10 * 60 * 1000);
+      heartbeatInterval.unref?.();
 
       try {
         await JwksService.rotateKeys(true);

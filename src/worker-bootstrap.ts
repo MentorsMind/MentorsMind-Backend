@@ -23,72 +23,20 @@ async function startWorkers() {
 
   logger.info("[WorkerProcess] Secrets loaded — initialising BullMQ workers");
 
-  const {
-    emailWorker,
-    paymentWorker,
-    escrowReleaseWorker,
-    reportWorker,
-    sessionReminderWorker,
-    stellarTxWorker,
-    escrowCheckWorker,
-    notificationsWorker,
-    notificationCleanupWorker,
-    maintenanceWorker,
-    webhookDeliveryWorker,
-    transcriptionWorker,
-    qualityScoreWorker,
-    onboardingNudgeWorker,
-    taxReportingWorker,
-    authAttemptWorker,
-    startScheduler,
-    stopScheduler,
-          } = await import("./workers");
+  const { ALL_WORKERS, startScheduler, stopScheduler } = await import("./workers");
 
   await startScheduler();
-  
 
   logger.info("[WorkerProcess] All workers and scheduler started", {
-    workers: [
-      "email",
-      "payment",
-      "escrowRelease",
-      "report",
-      "sessionReminder",
-      "stellarTx",
-      "escrowCheck",
-      "notifications",
-      "notificationCleanup",
-      "maintenance",
-      "webhookDelivery",
-      "transcription",
-      "qualityScore",
-      "onboardingNudge",
-      "taxReporting",
-      "authAttempt",
-    ],
+    workers: ALL_WORKERS.map((w) => w.name),
   });
 
   // Graceful shutdown — Railway sends SIGTERM before terminating the container
   async function shutdown(signal: string) {
     logger.info({ signal }, "[WorkerProcess] Shutting down workers gracefully");
 
-    await Promise.all([
-      emailWorker.close(),
-      paymentWorker.close(),
-      escrowReleaseWorker.close(),
-      reportWorker.close(),
-      sessionReminderWorker.close(),
-      stellarTxWorker.close(),
-      escrowCheckWorker.close(),
-      notificationsWorker.close(),
-      notificationCleanupWorker.close(),
-      maintenanceWorker.close(),
-      webhookDeliveryWorker.close(),
-      transcriptionWorker.close(),
-      qualityScoreWorker.close(),
-      onboardingNudgeWorker.close(),
-      taxReportingWorker.close(),
-      authAttemptWorker.close(),
+    await Promise.allSettled([
+      ...ALL_WORKERS.map((w) => w.close()),
       stopScheduler(),
     ]);
 

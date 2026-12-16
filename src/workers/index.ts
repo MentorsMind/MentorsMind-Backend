@@ -126,7 +126,7 @@ logger.info('[Workers] Queue name validation passed', {
     validatedQueues: REQUIRED_QUEUE_NAMES.length,
 });
 
-[
+export const ALL_WORKERS: Worker[] = [
     emailWorker,
     paymentWorker,
     escrowReleaseWorker,
@@ -149,7 +149,9 @@ logger.info('[Workers] Queue name validation passed', {
     onboardingNudgeWorker,
     taxReportingWorker,
     authAttemptWorker,
-].forEach(registerWorkerLifecycleLogging);
+];
+
+ALL_WORKERS.forEach(registerWorkerLifecycleLogging);
 
 export {
     emailWorker,
