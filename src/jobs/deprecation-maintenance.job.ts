@@ -132,7 +132,11 @@ class DeprecationMaintenanceJob {
    */
   private startSunsetCleanupJob(): void {
     try {      const job = new CronJob("0 3 * * *", () => {
-        this.cleanupSunsetEndpoints();
+        void this.cleanupSunsetEndpoints().catch((error) => {
+          logWarning("Failed to clean up sunset endpoints", {
+            error: (error as Error).message,
+          });
+        });
       });
 
       job.start();
@@ -387,9 +391,9 @@ class DeprecationMaintenanceJob {
   }
 
   /**
-   * Clean up sunset endpoints
+   * Clean up sunset endpoints: archive them and notify affected users
    */
-  private cleanupSunsetEndpoints(): void {
+  private async cleanupSunsetEndpoints(): Promise<void> {
     try {
       const sunset = getSunsetEndpoints();
 
@@ -399,18 +403,75 @@ class DeprecationMaintenanceJob {
 
       logInfo(`Cleaning up ${sunset.length} sunset endpoints`);
 
+      const recipients = await this.getNotificationRecipients();
+      const sunsetEndpoints = new Set(sunset.map((item) => item.endpoint));
+      const affectedRecipients = recipients.filter((recipient) =>
+        recipient.endpointsUsed.some((endpoint) => sunsetEndpoints.has(endpoint)),
+      );
+
+      let archivedCount = 0;
       for (const item of sunset) {
-        // Log that endpoint is sunset
-        logInfo(`Endpoint sunset: ${item.endpoint}`, {
+        const archived = await this.archiveSunsetEndpoint(item.endpoint);
+        if (archived) {
+          archivedCount++;
+        }
+        logInfo(`Endpoint sunset archived: ${item.endpoint}`, {
           replacementEndpoint: item.replacementEndpoint,
+          archived,
+        });
+      }
+
+      let notifiedCount = 0;
+      for (const recipient of affectedRecipients) {
+        const matched = sunset.filter((item) =>
+          recipient.endpointsUsed.includes(item.endpoint),
+        );
+        if (matched.length === 0) {
+          continue;
+        }
+
+        const template = this.buildDeprecationEmail(
+          recipient,
+          matched.map((item) => ({
+            endpoint: item.endpoint,
+            sunsetDate: item.sunsetDate,
+            migrationGuide: item.migrationGuide,
+          })),
+        );
+
+        const sendResult = await emailService.sendEmail({
+          to: [recipient.email],
+          subject: template.subject,
+          htmlContent: template.html,
+          textContent: template.text,
         });
 
-        // In production, you might want to:
-        // 1. Archive endpoint configuration
-        // 2. Update documentation
-        // 3. Send final notification to remaining users
-        // 4. Remove from active endpoints list
+        if (!sendResult.success) {
+          logWarning("Failed to send sunset cleanup notification email", {
+            userId: recipient.userId,
+            apiKeyId: recipient.apiKeyId,
+            error: sendResult.error,
+          });
+          continue;
+        }
+
+        await this.recordNotificationSend(
+          recipient,
+          matched.map((item) => ({
+            endpoint: item.endpoint,
+            sunsetDate: item.sunsetDate,
+            migrationGuide: item.migrationGuide,
+          })),
+        );
+        notifiedCount++;
       }
+
+      logInfo("Sunset endpoint cleanup completed", {
+        sunsetEndpointCount: sunset.length,
+        archivedCount,
+        affectedRecipientCount: affectedRecipients.length,
+        notifiedCount,
+      });
     } catch (error) {
       logWarning("Failed to clean up sunset endpoints", {
         error: (error as Error).message,
@@ -419,8 +480,30 @@ class DeprecationMaintenanceJob {
   }
 
   /**
+   * Persist an archived flag for a sunset endpoint
+   */
+  private async archiveSunsetEndpoint(endpoint: string): Promise<boolean> {
+    try {
+      const result = await pool.query(
+        `
+          INSERT INTO archived_endpoints (endpoint, archived_at)
+          VALUES ($1, NOW())
+          ON CONFLICT (endpoint) DO UPDATE SET archived_at = NOW()
+        `,
+        [endpoint],
+      );
+      return (result.rowCount ?? 0) > 0;
+    } catch (error) {
+      logWarning("Failed to archive sunset endpoint", {
+        endpoint,
+        error: (error as Error).message,
+      });
+      return false;
+    }
+  }
+
+  /**
    * Get list of users to notify about deprecations
-   * This is a placeholder - implement based on your user system
    */
   private async getNotificationRecipients(): Promise<ActiveApiRecipient[]> {
     const { rows } = await pool.query<{

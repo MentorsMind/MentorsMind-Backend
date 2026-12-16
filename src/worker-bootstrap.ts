@@ -42,9 +42,12 @@ async function startWorkers() {
     authAttemptWorker,
     startScheduler,
     stopScheduler,
+    startOutboxWorker,
+    stopOutboxWorker,
           } = await import("./workers");
 
   await startScheduler();
+  await startOutboxWorker();
   
 
   logger.info("[WorkerProcess] All workers and scheduler started", {
@@ -90,6 +93,7 @@ async function startWorkers() {
       taxReportingWorker.close(),
       authAttemptWorker.close(),
       stopScheduler(),
+      stopOutboxWorker(),
     ]);
 
     logger.info("[WorkerProcess] All workers closed — exiting");
