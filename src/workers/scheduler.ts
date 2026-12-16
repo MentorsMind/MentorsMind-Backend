@@ -91,6 +91,40 @@ export async function startScheduler(): Promise<void> {
     },
   );
 
+  // Analytics materialized view refresh — every 15 minutes (issue #1597).
+  // Folded in from the removed src/bootstrap-analytics.ts module.
+  await addRepeatableJobIfNotExists(
+    analyticsRefreshQueue,
+    "analytics-refresh-views-scheduled",
+    { jobType: "analytics-refresh-views" },
+    {
+      repeat: { pattern: "*/15 * * * *" },
+      jobId: "analytics-refresh-views-recurring",
+    },
+  );
+
+  // Prediction model training — daily at 02:00 UTC (issue #1597).
+  await addRepeatableJobIfNotExists(
+    analyticsRefreshQueue,
+    "analytics-train-models-scheduled",
+    { jobType: "analytics-train-models" },
+    {
+      repeat: { pattern: "0 2 * * *" },
+      jobId: "analytics-train-models-recurring",
+    },
+  );
+
+  // Analytics insight generation — daily at 04:00 UTC (issue #1597).
+  await addRepeatableJobIfNotExists(
+    insightGenerationQueue,
+    "analytics-generate-insights-scheduled",
+    { jobType: "analytics-generate-insights" },
+    {
+      repeat: { pattern: "0 4 * * *" },
+      jobId: "analytics-generate-insights-recurring",
+    },
+  );
+
   // Weekly earnings report — every Monday at 08:00 UTC
   await addRepeatableJobIfNotExists(
     reportQueue,
