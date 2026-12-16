@@ -62,6 +62,7 @@ export const startPoolMonitoring = (intervalMs = 60000): (() => void) => {
       'Database pool utilization telemetry'
     );
   }, intervalMs);
+  monitorInterval.unref();
   return stopPoolMonitoring;
 };
 

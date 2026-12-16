@@ -93,7 +93,7 @@ const createQueryDepthRule = (maxDepth: number) => {
   };
 };
 
-export async function initializeGraphQL(app: Application): Promise<void> {
+export async function initializeGraphQL(app: Application): Promise<ApolloServer> {
   const server = new ApolloServer({
     typeDefs,
     resolvers,
@@ -152,4 +152,6 @@ export async function initializeGraphQL(app: Application): Promise<void> {
       },
     }) as any,
   );
+
+  return server;
 }
