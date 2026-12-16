@@ -375,6 +375,24 @@ export const envSchema = z.object({
   // Stellar (additional keys)
   STELLAR_FUNDING_SECRET: z.string().optional(),
 
+  // HSM signing (issue #1589) — validated in .superRefine() below when enabled
+  HSM_ENABLED: z.enum(["true", "false"]).default("false"),
+  HSM_PROVIDER: z.enum(["aws_cloudhsm", "pkcs11", "softhsm"]).optional(),
+  /** Public key of the HSM-provisioned Stellar signing key */
+  STELLAR_HSM_PUBLIC_KEY: z.string().optional(),
+  // AWS CloudHSM credentials
+  HSM_AWS_REGION: z.string().optional(),
+  HSM_AWS_ACCESS_KEY_ID: z.string().optional(),
+  HSM_AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  HSM_CLUSTER_ID: z.string().optional(),
+  HSM_KEY_ID: z.string().optional(),
+  // PKCS#11 / SoftHSM credentials
+  HSM_PKCS11_LIBRARY_PATH: z.string().optional(),
+  HSM_PKCS11_TOKEN_LABEL: z.string().optional(),
+  HSM_PKCS11_PIN: z.string().optional(),
+  HSM_PKCS11_SLOT: z.string().optional(),
+  HSM_PKCS11_KEY_LABEL: z.string().optional(),
+
   // Recording / Video
   RECORDING_PROVIDER: z.string().optional(),
   AWS_IVS_CHANNEL_ARN: z.string().optional(),
@@ -461,6 +479,92 @@ export const envSchema = z.object({
       path: ['CACHE_KEY_HMAC_SECRET'],
     });
   }
+
+  // HSM signing fail-fast validation (issue #1589)
+  if (data.HSM_ENABLED === "true") {
+    if (!data.HSM_PROVIDER) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "HSM_PROVIDER is required when HSM_ENABLED=true (one of aws_cloudhsm, pkcs11, softhsm)",
+        path: ["HSM_PROVIDER"],
+      });
+    }
+
+    if (!data.STELLAR_HSM_PUBLIC_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "STELLAR_HSM_PUBLIC_KEY is required when HSM_ENABLED=true",
+        path: ["STELLAR_HSM_PUBLIC_KEY"],
+      });
+    }
+
+    if (data.HSM_PROVIDER === "aws_cloudhsm") {
+      if (!data.HSM_AWS_REGION) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "HSM_AWS_REGION is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_AWS_REGION"],
+        });
+      }
+      if (!data.HSM_AWS_ACCESS_KEY_ID) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "HSM_AWS_ACCESS_KEY_ID is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_AWS_ACCESS_KEY_ID"],
+        });
+      }
+      if (!data.HSM_AWS_SECRET_ACCESS_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "HSM_AWS_SECRET_ACCESS_KEY is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_AWS_SECRET_ACCESS_KEY"],
+        });
+      }
+      if (!data.HSM_CLUSTER_ID) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "HSM_CLUSTER_ID is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_CLUSTER_ID"],
+        });
+      }
+      if (!data.HSM_KEY_ID) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "HSM_KEY_ID is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_KEY_ID"],
+        });
+      }
+    }
+
+    if (data.HSM_PROVIDER === "pkcs11" || data.HSM_PROVIDER === "softhsm") {
+      if (!data.HSM_PKCS11_LIBRARY_PATH) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HSM_PKCS11_LIBRARY_PATH is required when HSM_PROVIDER=${data.HSM_PROVIDER}`,
+          path: ["HSM_PKCS11_LIBRARY_PATH"],
+        });
+      }
+      if (!data.HSM_PKCS11_TOKEN_LABEL) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HSM_PKCS11_TOKEN_LABEL is required when HSM_PROVIDER=${data.HSM_PROVIDER}`,
+          path: ["HSM_PKCS11_TOKEN_LABEL"],
+        });
+      }
+      if (!data.HSM_PKCS11_PIN) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HSM_PKCS11_PIN is required when HSM_PROVIDER=${data.HSM_PROVIDER}`,
+          path: ["HSM_PKCS11_PIN"],
+        });
+      }
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -496,6 +600,8 @@ const SENSITIVE_KEYS = new Set([
   "STRIPE_WEBHOOK_SECRET",
   "STELLAR_FUNDING_SECRET",
   "TWILIO_AUTH_TOKEN",
+  "HSM_AWS_SECRET_ACCESS_KEY",
+  "HSM_PKCS11_PIN",
 ]);
 
 // Additional security validations for production

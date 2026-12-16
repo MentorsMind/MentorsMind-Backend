@@ -28,6 +28,14 @@ import { incidentHandlerWorker } from './incident-handler.worker';
 import { onboardingNudgeWorker } from './onboardingNudge.worker';
 import { taxReportingWorker } from './tax-reporting.worker';
 import { authAttemptWorker } from './auth-attempt.worker';
+import { accountDeletionWorker } from './accountDeletion.worker';
+import { analyticsPipelineWorker } from './analytics-pipeline.worker';
+import { dynamicWorker } from './dynamic-worker';
+import { parallelEtlWorker } from './parallel-etl.worker';
+import { reputationSyncWorker } from './reputation-sync.worker';
+import { scalingOptimizerWorker } from './scaling-optimizer.worker';
+import { securityAnalysisWorker } from './security-analysis.worker';
+import { vestingSyncWorker } from './vesting-sync.worker';
 import {
     startScheduler,
     stopScheduler,
@@ -112,6 +120,13 @@ const REQUIRED_QUEUE_NAMES = [
     'REPUTATION_SYNC',
     'AUTH_ATTEMPT',
     'RETENTION_ENFORCEMENT',
+    'ACCOUNT_DELETION',
+    'ANALYTICS_PIPELINE',
+    'DYNAMIC',
+    'PARALLEL_ETL',
+    'SCALING_OPTIMIZER',
+    'SECURITY_ANALYSIS',
+    'VESTING_SYNC',
 ] as const;
 
 for (const queueKey of REQUIRED_QUEUE_NAMES) {
@@ -149,6 +164,14 @@ logger.info('[Workers] Queue name validation passed', {
     onboardingNudgeWorker,
     taxReportingWorker,
     authAttemptWorker,
+    accountDeletionWorker,
+    analyticsPipelineWorker,
+    dynamicWorker,
+    parallelEtlWorker,
+    reputationSyncWorker,
+    scalingOptimizerWorker,
+    securityAnalysisWorker,
+    vestingSyncWorker,
 ].forEach(registerWorkerLifecycleLogging);
 
 export {
@@ -178,4 +201,12 @@ export {
     onboardingNudgeWorker,
     taxReportingWorker,
     authAttemptWorker,
+    accountDeletionWorker,
+    analyticsPipelineWorker,
+    dynamicWorker,
+    parallelEtlWorker,
+    reputationSyncWorker,
+    scalingOptimizerWorker,
+    securityAnalysisWorker,
+    vestingSyncWorker,
 };
