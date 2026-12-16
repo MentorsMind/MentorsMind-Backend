@@ -1,4 +1,4 @@
-﻿import { Logger, logger } from "../utils/logger.utils";
+﻿import { logger } from "../utils/logger.utils";
 
 export interface SentimentScore {
   positive: number;
@@ -24,16 +24,68 @@ export interface MeetingSentiment {
   emotions: EmotionAnalysis;
 }
 
+type EmotionKey = "joy" | "anger" | "sadness" | "fear" | "surprise";
+
+const EMOTION_KEYS: readonly EmotionKey[] = [
+  "joy",
+  "anger",
+  "sadness",
+  "fear",
+  "surprise",
+];
+
+const EMOTION_LEXICON: Record<EmotionKey, ReadonlySet<string>> = {
+  joy: new Set([
+    "happy", "glad", "joy", "love", "great", "excellent", "amazing",
+    "wonderful", "awesome", "excited", "delighted", "thanks", "thank",
+    "pleased", "fantastic", "enjoy", "enjoyed",
+  ]),
+  anger: new Set([
+    "angry", "mad", "furious", "hate", "annoyed", "annoying", "frustrated",
+    "frustrating", "irritated", "outraged", "unacceptable", "ridiculous",
+  ]),
+  sadness: new Set([
+    "sad", "unhappy", "disappointed", "disappointing", "depressed", "upset",
+    "sorry", "miss", "lonely", "hurt", "regret", "unfortunately",
+  ]),
+  fear: new Set([
+    "afraid", "scared", "fear", "worried", "worry", "anxious", "nervous",
+    "terrified", "concerned", "panic", "stressed",
+  ]),
+  surprise: new Set([
+    "surprised", "surprise", "surprising", "wow", "unexpected", "shocked",
+    "amazed", "astonished", "unbelievable", "suddenly",
+  ]),
+};
+
+const POSITIVE_WORDS: ReadonlySet<string> = new Set([
+  "good",
+  "great",
+  "excellent",
+  "happy",
+  "love",
+  "amazing",
+]);
+
+const NEGATIVE_WORDS: ReadonlySet<string> = new Set([
+  "bad",
+  "terrible",
+  "hate",
+  "angry",
+  "sad",
+  "awful",
+]);
+
 export class SentimentAnalysisService {
   private meetingSentiments: Map<string, MeetingSentiment> = new Map();
 
   async analyzeSentiment(text: string): Promise<SentimentScore> {
     logger.debug("Analyzing sentiment for text");
 
-    // Placeholder sentiment analysis
+    // Deterministic lexicon-based sentiment scoring
     const positive = this.calculatePositiveScore(text);
     const negative = this.calculateNegativeScore(text);
-    const neutral = 1 - positive - negative;
+    const neutral = Math.max(0, 1 - positive - negative);
 
     let overall: "positive" | "negative" | "neutral";
     if (positive > negative && positive > neutral) {
@@ -47,22 +99,30 @@ export class SentimentAnalysisService {
     return { positive, negative, neutral, overall };
   }
 
+  /**
+   * Deterministic, lexicon-based emotion scoring. Each emotion score is the
+   * share of tokens that match its keyword list (scaled and capped at 1), so
+   * the same text always yields the same result.
+   */
   async analyzeEmotion(text: string): Promise<EmotionAnalysis> {
-    // Placeholder emotion analysis
-    const emotions = {
-      joy: Math.random() * 0.5,
-      anger: Math.random() * 0.3,
-      sadness: Math.random() * 0.2,
-      fear: Math.random() * 0.1,
-      surprise: Math.random() * 0.3,
+    const words = this.tokenize(text);
+
+    const emotions: Record<EmotionKey, number> = {
+      joy: this.keywordScore(words, EMOTION_LEXICON.joy),
+      anger: this.keywordScore(words, EMOTION_LEXICON.anger),
+      sadness: this.keywordScore(words, EMOTION_LEXICON.sadness),
+      fear: this.keywordScore(words, EMOTION_LEXICON.fear),
+      surprise: this.keywordScore(words, EMOTION_LEXICON.surprise),
     };
 
-    const dominant = Object.entries(emotions).reduce((a, b) =>
-      emotions[a[0] as keyof typeof emotions] >
-      emotions[b[0] as keyof typeof emotions]
-        ? a
-        : b,
-    )[0];
+    let dominant = "neutral";
+    let highest = 0;
+    for (const key of EMOTION_KEYS) {
+      if (emotions[key] > highest) {
+        highest = emotions[key];
+        dominant = key;
+      }
+    }
 
     return { ...emotions, dominant };
   }
@@ -157,23 +217,24 @@ export class SentimentAnalysisService {
   }
 
   private calculatePositiveScore(text: string): number {
-    const positiveWords = [
-      "good",
-      "great",
-      "excellent",
-      "happy",
-      "love",
-      "amazing",
-    ];
-    const words = text.toLowerCase().split(/\s+/);
-    const count = words.filter((word) => positiveWords.includes(word)).length;
-    return Math.min((count / words.length) * 5, 1);
+    return this.keywordScore(this.tokenize(text), POSITIVE_WORDS);
   }
 
   private calculateNegativeScore(text: string): number {
-    const negativeWords = ["bad", "terrible", "hate", "angry", "sad", "awful"];
-    const words = text.toLowerCase().split(/\s+/);
-    const count = words.filter((word) => negativeWords.includes(word)).length;
+    return this.keywordScore(this.tokenize(text), NEGATIVE_WORDS);
+  }
+
+  private tokenize(text: string): string[] {
+    return text
+      .toLowerCase()
+      .split(/[^a-z']+/)
+      .map((word) => word.replace(/^'+|'+$/g, ""))
+      .filter((word) => word.length > 0);
+  }
+
+  private keywordScore(words: string[], keywords: ReadonlySet<string>): number {
+    if (words.length === 0) return 0;
+    const count = words.filter((word) => keywords.has(word)).length;
     return Math.min((count / words.length) * 5, 1);
   }
 
