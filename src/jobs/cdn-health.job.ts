@@ -2,7 +2,7 @@ import { CDNHealthService } from '../services/cdn-health.service';
 import { CDNService } from '../services/cdn.service';
 import { Logger, logger } from "../utils/logger.utils";
 
-let healthCheckInterval: { stop(): void } | null = null;
+let healthCheckInterval: NodeJS.Timeout | null = null;
 
 /**
  * Start background CDN health checks every 60 seconds.
@@ -18,7 +18,7 @@ export function startCDNHealthChecks(): void {
 
   // Run health checks every 60 seconds (cron expression: */1 * * * * for every minute is too frequent)
   // We'll use setInterval instead for precise 60-second timing
-  const interval = setInterval(async () => {
+  healthCheckInterval = setInterval(async () => {
     try {
       const config = CDNService.getConfig();
       if (!config) {
@@ -47,15 +47,18 @@ export function startCDNHealthChecks(): void {
     }
   }, 60000); // 60 seconds
 
+  // Do not keep the event loop alive solely for this interval
+  healthCheckInterval.unref();
+
   // Allow graceful shutdown
   process.on('SIGTERM', () => {
     logger.info('SIGTERM received, stopping CDN health checks');
-    clearInterval(interval);
+    stopCDNHealthChecks();
   });
 
   process.on('SIGINT', () => {
     logger.info('SIGINT received, stopping CDN health checks');
-    clearInterval(interval);
+    stopCDNHealthChecks();
   });
 
   logger.info('CDN health checks started successfully');
@@ -66,7 +69,7 @@ export function startCDNHealthChecks(): void {
  */
 export function stopCDNHealthChecks(): void {
   if (healthCheckInterval) {
-    healthCheckInterval.stop();
+    clearInterval(healthCheckInterval);
     healthCheckInterval = null;
     logger.info('CDN health checks stopped');
   }

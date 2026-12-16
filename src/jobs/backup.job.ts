@@ -245,23 +245,45 @@ class BackupJob {
         });
 
         waitPromises.push(
-          new Promise<void>((resolve) => {
+          new Promise<void>((resolve, reject) => {
             const deadline = Date.now() + GRACEFUL_STOP_TIMEOUT_MS;
-            const interval = setInterval(() => {
-              if (!this.jobRunning.get(name)) {
+            let interval: ReturnType<typeof setInterval> | undefined;
+
+            const cleanup = (): void => {
+              if (interval !== undefined) {
                 clearInterval(interval);
-                logInfo(`Backup job "${name}" finished — proceeding with stop`);
-                resolve();
-              } else if (Date.now() >= deadline) {
-                clearInterval(interval);
-                logWarning(
-                  `Force-stopping backup job "${name}" after ${GRACEFUL_STOP_TIMEOUT_MS}ms — ` +
-                    "a partial backup artefact may exist; check S3/local storage and backup_log.",
-                  { jobName: name, timeoutMs: GRACEFUL_STOP_TIMEOUT_MS },
-                );
-                resolve();
+                interval = undefined;
               }
-            }, POLL_INTERVAL_MS);
+            };
+
+            try {
+              interval = setInterval(() => {
+                try {
+                  if (!this.jobRunning.get(name)) {
+                    cleanup();
+                    logInfo(`Backup job "${name}" finished — proceeding with stop`);
+                    resolve();
+                  } else if (Date.now() >= deadline) {
+                    cleanup();
+                    logWarning(
+                      `Force-stopping backup job "${name}" after ${GRACEFUL_STOP_TIMEOUT_MS}ms — ` +
+                        "a partial backup artefact may exist; check S3/local storage and backup_log.",
+                      { jobName: name, timeoutMs: GRACEFUL_STOP_TIMEOUT_MS },
+                    );
+                    resolve();
+                  }
+                } catch (err) {
+                  cleanup();
+                  reject(err);
+                }
+              }, POLL_INTERVAL_MS);
+
+              // Do not keep the event loop alive solely for this polling timer.
+              interval.unref?.();
+            } catch (err) {
+              cleanup();
+              reject(err);
+            }
           }),
         );
       }
