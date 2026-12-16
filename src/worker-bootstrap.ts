@@ -23,9 +23,32 @@ async function startWorkers() {
 
   logger.info("[WorkerProcess] Secrets loaded — initialising BullMQ workers");
 
-  const { ALL_WORKERS, startScheduler, stopScheduler } = await import("./workers");
+  const {
+    emailWorker,
+    paymentWorker,
+    escrowReleaseWorker,
+    reportWorker,
+    sessionReminderWorker,
+    stellarTxWorker,
+    escrowCheckWorker,
+    notificationsWorker,
+    notificationCleanupWorker,
+    maintenanceWorker,
+    webhookDeliveryWorker,
+    transcriptionWorker,
+    qualityScoreWorker,
+    onboardingNudgeWorker,
+    taxReportingWorker,
+    authAttemptWorker,
+    startScheduler,
+    stopScheduler,
+    startOutboxWorker,
+    stopOutboxWorker,
+          } = await import("./workers");
 
   await startScheduler();
+  await startOutboxWorker();
+  
 
   logger.info("[WorkerProcess] All workers and scheduler started", {
     workers: ALL_WORKERS.map((w) => w.name),
@@ -38,6 +61,7 @@ async function startWorkers() {
     await Promise.allSettled([
       ...ALL_WORKERS.map((w) => w.close()),
       stopScheduler(),
+      stopOutboxWorker(),
     ]);
 
     logger.info("[WorkerProcess] All workers closed — exiting");

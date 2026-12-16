@@ -36,6 +36,10 @@ import {
     startRetentionEnforcementWorker,
     stopRetentionEnforcementWorker,
 } from './retention-enforcement.worker';
+import {
+    startOutboxWorker,
+    stopOutboxWorker,
+} from './outbox.worker';
 
 function registerWorkerLifecycleLogging(worker: Worker): Worker {
     let jobsCompleted = 0;
@@ -173,6 +177,8 @@ export {
     qualityScoreWorker,
     startRetentionEnforcementWorker,
     stopRetentionEnforcementWorker,
+    startOutboxWorker,
+    stopOutboxWorker,
     recordingCleanupWorker,
     analyticsRefreshWorker,
     insightGenerationWorker,
