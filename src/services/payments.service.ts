@@ -33,6 +33,11 @@ import { PaginationUtil } from "../utils/pagination.utils";
 import { LoyaltyService } from "./loyalty.service";
 import { DatabaseService } from "./database.service";
 import { emitPaymentConfirmed } from "./outbox.service";
+import {
+  getCurrencyDecimals,
+  toMinorUnits,
+  fromMinorUnits,
+} from "../utils/currency";
 
 export type PaymentStatus =
   | "pending"
@@ -114,7 +119,12 @@ export const PaymentsService = {
     // Loyalty tier reduces the effective platform fee (issue #680)
     const discountBps = await LoyaltyService.getDiscountBps(userId);
     const effectiveFeePct = PLATFORM_FEE_PCT * (1 - discountBps / 10000);
-    const platformFee = (parseFloat(amount) * effectiveFeePct).toFixed(7);
+    const decimals = getCurrencyDecimals(currency);
+    const platformFee = fromMinorUnits(
+      Math.round(toMinorUnits(amount, currency) * effectiveFeePct),
+      currency,
+    );
+    void decimals;
 
     // Resolve asset metadata
     const assetDef = SUPPORTED_ASSETS[currency.toUpperCase()];
@@ -361,10 +371,9 @@ export const PaymentsService = {
       if (op.type !== "payment") return false;
       
       // Amount matching with precision tolerance for floating point issues
-      const opAmount = parseFloat(op.amount);
-      const paymentAmount = parseFloat(payment.amount);
-      const tolerance = 0.0000001; // 1e-7 XLM (0.1 stroops)
-      if (Math.abs(opAmount - paymentAmount) > tolerance) return false;
+      const opMinor = toMinorUnits(op.amount, payment.currency);
+      const paymentMinor = toMinorUnits(payment.amount, payment.currency);
+      if (Math.abs(opMinor - paymentMinor) > 1) return false;
 
       // Check destination address (more secure validation)
       const validDestinations: string[] = [];
@@ -716,7 +725,11 @@ export const PaymentsService = {
     const operations = await stellarService.getTransactionOperations(payload.transaction_hash);
     const matchingPaymentOp = operations.find((op) => {
       if (op.type !== "payment") return false;
-      if (op.amount !== payment.amount) return false;
+      if (
+        toMinorUnits(op.amount, payment.currency) !==
+        toMinorUnits(payment.amount, payment.currency)
+      )
+        return false;
 
       // Check destination
       const validDestinations: string[] = [];

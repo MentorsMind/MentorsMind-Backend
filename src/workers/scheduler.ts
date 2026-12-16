@@ -13,20 +13,12 @@ import { taxReportingQueue } from "../queues/tax-reporting.queue";
 import { VerificationService } from "../services/verification.service";
 import { BackgroundCheckService } from "../services/background-check.service";
 import { EnrollmentService } from "../services/enrollment.service";
-import { WalletReconciliationService } from "../services/wallet-reconciliation.service";
 import { accountDeletionJob } from "../jobs/accountDeletion.job";
 import databaseMaintenanceJob from "../jobs/database-maintenance.job";
 import staleDataCleanupJob from "../jobs/stale-data-cleanup.job";
 import deprecationMaintenanceJob from "../jobs/deprecation-maintenance.job";
-import { runLeaderboardPrecompute } from "../jobs/leaderboardPrecompute.job";
-import { runStreakTracking } from "../jobs/streakTracking.job";
-import { runDisputeEscalationJob } from "../jobs/disputeEscalation.job";
 import { DisputeService } from "../services/disputes.service";
 import { logger } from "../utils/logger.utils";
-import config from "../config";
-import { AuditLogModel } from "../models/audit-log.model";
-import { PaymentModel } from "../models/payment.model";
-import SessionModel from "../models/session.model";
 import { Queue, JobsOptions } from "bullmq";
 
 let backgroundCheckPollingTimer: NodeJS.Timeout | null = null;
@@ -173,6 +165,50 @@ export async function startScheduler(): Promise<void> {
     },
   );
 
+  // Push token cleanup — daily at 02:15 UTC (remove stale/invalid push tokens)
+  await addRepeatableJobIfNotExists(
+    pushTokenCleanupQueue,
+    "push-token-cleanup-scheduled",
+    { jobType: "push-token-cleanup" },
+    {
+      repeat: { pattern: "15 2 * * *" },
+      jobId: "push-token-cleanup-recurring",
+    },
+  );
+
+  // Onboarding nudges — daily at 09:00 UTC (nudge users who stalled in onboarding)
+  await addRepeatableJobIfNotExists(
+    onboardingNudgeQueue,
+    "onboarding-nudge-scheduled",
+    { jobType: "onboarding-nudge" },
+    {
+      repeat: { pattern: "0 9 * * *" },
+      jobId: "onboarding-nudge-recurring",
+    },
+  );
+
+  // Yearly tax reporting — 1st of January at 05:00 UTC
+  await addRepeatableJobIfNotExists(
+    taxReportingQueue,
+    "tax-reporting-scheduled",
+    { jobType: "yearly-tax-reporting" },
+    {
+      repeat: { pattern: "0 5 1 1 *" },
+      jobId: "tax-reporting-recurring",
+    },
+  );
+
+  // Quality score recalculation — every 30 minutes
+  await addRepeatableJobIfNotExists(
+    qualityScoreQueue,
+    "quality-score-scheduled",
+    { jobType: "quality-score-recalc" },
+    {
+      repeat: { pattern: "*/30 * * * *" },
+      jobId: "quality-score-recurring",
+    },
+  );
+
   // Recording cleanup — weekly on Saturdays at 02:00 UTC
   // Identifies and soft-deletes orphaned S3 objects; aborts incomplete multipart uploads
   await addRepeatableJobIfNotExists(
@@ -310,7 +346,7 @@ export async function startScheduler(): Promise<void> {
   );
 
   logger.info(
-    "Job scheduler started — weekly earnings, session reminders, escrow check, notification cleanup, daily maintenance, verification retry, audit log archival, key rotation, insight generation, leaderboard pre-computation, and streak tracking registered",
+    "Job scheduler started — weekly earnings, session reminders, escrow check, notification cleanup, push token cleanup, onboarding nudges, tax reporting, quality score, daily maintenance, verification retry, audit log archival, key rotation, insight generation, leaderboard pre-computation, and streak tracking registered",
   );
 
   if (!backgroundCheckPollingTimer) {

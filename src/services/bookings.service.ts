@@ -37,6 +37,12 @@ import {
   BOOKING_AGGREGATE_TYPE,
   BookingProjectionEventType,
 } from "../events/booking.reducer";
+import {
+  formatCurrencyAmount,
+  getCurrencyPrecision,
+  toMinorUnits,
+  fromMinorUnits,
+} from "../utils/currency";
 
 /**
  * Maximum acceptable age for exchange rates when computing USD equivalents.
@@ -219,7 +225,10 @@ export const BookingsService = {
           throw createError(ErrorCode.BOOKING_MENTOR_PROFILE_NOT_FOUND, 404);
         }
         const hourlyRate = mentorProfile.hourly_rate;
-        const amount = ((data.durationMinutes / 60) * hourlyRate).toFixed(7);
+        const amount = formatCurrencyAmount(
+          (data.durationMinutes / 60) * hourlyRate,
+          "XLM",
+        );
 
         // Best-effort USD equivalent (oracle preferred, SDEX fallback via
         // AssetExchangeService). Never blocks booking creation on failure.
@@ -251,7 +260,10 @@ export const BookingsService = {
               },
             );
           } else {
-            usdEquivalent = (parseFloat(amount) * parseFloat(rate.rate)).toFixed(2);
+            usdEquivalent = formatCurrencyAmount(
+              parseFloat(amount) * parseFloat(rate.rate),
+              "USD",
+            );
           }
         } catch (error) {
           logger.warn("Failed to compute USD equivalent for booking amount", {
@@ -721,9 +733,15 @@ export const BookingsService = {
           refundedBy: userId,
           contractAddress: metadata.escrow_contract_address || undefined,
           amount: refundInfo.eligible
-            ? String(
-                parseFloat(booking.amount) *
-                  (refundInfo.refundPercentage / 100),
+            ? formatCurrencyAmount(
+                fromMinorUnits(
+                  Math.round(
+                    toMinorUnits(booking.amount, booking.currency) *
+                      (refundInfo.refundPercentage / 100),
+                  ),
+                  booking.currency,
+                ),
+                booking.currency,
               )
             : undefined,
         });
@@ -790,8 +808,15 @@ export const BookingsService = {
         {
           type: "refund",
           paymentId: booking.transaction_id,
-          amount: String(
-            parseFloat(booking.amount) * (refundInfo.refundPercentage / 100),
+          amount: formatCurrencyAmount(
+            fromMinorUnits(
+              Math.round(
+                toMinorUnits(booking.amount, booking.currency) *
+                  (refundInfo.refundPercentage / 100),
+              ),
+              booking.currency,
+            ),
+            booking.currency,
           ),
           currency: booking.currency,
           userId: booking.mentee_id,
@@ -957,7 +982,7 @@ export const BookingsService = {
 
     return {
       paymentStatus: booking.payment_status,
-      amount: booking.amount,
+      amount: formatCurrencyAmount(booking.amount, booking.currency),
       currency: booking.currency,
       stellarTxHash: booking.stellar_tx_hash,
       transactionId: booking.transaction_id,
