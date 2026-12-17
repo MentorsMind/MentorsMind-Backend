@@ -1,6 +1,5 @@
 import pool from "../config/database";
-import { CacheService } from "./cache.service";
-import { Logger, logger } from "../utils/logger.utils";
+import { logger } from "../utils/logger.utils";
 import { GroupBookingModel, GroupBookingRecord, GroupParticipant } from "../models/group-booking.model";
 
 // ─── Interfaces ──────────────────────────────────────────────────────────────
@@ -107,7 +106,7 @@ export const GroupSessionsService = {
       maxParticipants,
       totalAmount,
       currency,
-      paymentSplitMethod: paymentSplitMethod as any,
+      paymentSplitMethod,
       paymentSplits,
       participantIds,
       recordingEnabled,

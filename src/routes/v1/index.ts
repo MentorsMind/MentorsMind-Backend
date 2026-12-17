@@ -67,6 +67,7 @@ import gamificationRoutes from "../gamification.routes";
 import leaderboardRoutes from "../leaderboard.routes";
 import cspReportRoutes from "../csp-report.routes";
 import stakingRoutes from "../staking.routes";
+import groupSessionsRoutes from "../group-sessions.routes";
 
 import { BookingsService } from "../../services/bookings.service";
 import { logger } from "../../utils/logger.utils";
@@ -182,6 +183,7 @@ router.use("/tax", taxRoutes);
 
 // Staking integration (issue #995)
 router.use("/staking", stakingRoutes);
+router.use("/group-sessions", groupSessionsRoutes);
 
 // Inbound provider webhooks (issue #979) â€” unauthenticated, signature-verified
 router.use("/webhooks/email", emailWebhookRoutes);
