@@ -4,6 +4,8 @@ import { ExportProgressController } from "../controllers/export-progress.control
 import { authenticate } from "../middleware/auth.middleware";
 import { asyncHandler } from "../utils/asyncHandler.utils";
 import { exportLimiter } from "../middleware/rate-limit.middleware";
+import { validate } from "../middleware/validation.middleware";
+import { requestExportSchema } from "../validators/schemas/tenant-email-export.schemas";
 
 const router = Router();
 
@@ -37,6 +39,7 @@ router.use(authenticate);
 router.post(
   "/users/me/export",
   exportLimiter,
+  validate(requestExportSchema),
   asyncHandler(ExportProgressController.requestExport),
 );
 
