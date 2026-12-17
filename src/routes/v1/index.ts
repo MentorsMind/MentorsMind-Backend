@@ -16,6 +16,7 @@ import authRoutes from "../auth.routes";
 import usersRoutes from "../users.routes";
 import exportRoutes from "../export.routes";
 import adminRoutes from "../admin.routes";
+import databaseMaintenanceRoutes from "../admin/database-maintenance.routes";
 import moderationRoutes from "../moderation.routes";
 import bookingsRoutes from "../bookings.routes";
 import mentorsRoutes from "../mentors.routes";
@@ -103,6 +104,7 @@ router.use("/admin", adminAllowlistMiddleware);
 router.use("/admin", adminRoutes);
 router.use("/admin/bulk", adminBulkRoutes);
 router.use("/admin/moderation", moderationRoutes);
+router.use("/admin/database-maintenance", databaseMaintenanceRoutes);
 
 router.use("/bookings", bookingsRoutes);
 router.use("/mentors", mentorsRoutes);
