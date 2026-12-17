@@ -11,6 +11,7 @@ import { AnalyticsRefreshStatusController } from "../controllers/analytics-refre
 import { ExportAdminController } from "../controllers/export-progress.controller";
 import { authenticate } from "../middleware/auth.middleware";
 import { requireAdmin } from "../middleware/admin-auth.middleware";
+import { stepUpAuth } from "../middleware/step-up-auth.middleware";
 import { validate } from "../middleware/validation.middleware";
 import { asyncHandler } from "../utils/asyncHandler.utils";
 import { adminAllowlistMiddleware as _adminAllowlistMiddleware } from "../middleware/ipFilter.middleware";
@@ -320,6 +321,7 @@ router.put(
  */
 router.put(
   "/users/:id/ban",
+  stepUpAuth,
   validate(banUserSchema),
   auditLogMiddleware({
     action: AuditAction.ADMIN_ACTION,
@@ -1755,6 +1757,7 @@ export default router;
  */
 router.post(
   "/users/:id/impersonate",
+  stepUpAuth,
   auditLogMiddleware({
     action: AuditAction.ADMIN_ACTION,
     getEntityDetails: (req) => ({ type: "USER", id: req.params.id as string }),

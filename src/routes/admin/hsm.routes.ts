@@ -18,6 +18,7 @@ import { Router, type Request, type Response } from "express";
 import { asyncHandler } from "../../utils/asyncHandler.utils";
 import { authenticate } from "../../middleware/auth.middleware";
 import { requireRole } from "../../middleware/rbac.middleware";
+import { stepUpAuth } from "../../middleware/step-up-auth.middleware";
 import { ResponseUtil } from "../../utils/response.utils";
 import { logger } from "../../utils/logger.utils";
 import keyManagementService, {
@@ -100,6 +101,7 @@ router.get(
  */
 router.post(
   "/keys/rotate/:purpose",
+  stepUpAuth,
   asyncHandler(async (req: Request, res: Response) => {
     const purpose = req.params.purpose as ManagedKeyPurpose;
     const reEncrypt = req.body?.reEncrypt === true;
@@ -143,6 +145,7 @@ router.post(
  */
 router.post(
   "/keys/rotate-all",
+  stepUpAuth,
   asyncHandler(async (req: Request, res: Response) => {
     logger.warn(
       { adminId: (req as any).user?.id },
@@ -172,6 +175,7 @@ router.post(
  */
 router.post(
   "/keys/escrow",
+  stepUpAuth,
   asyncHandler(async (req: Request, res: Response) => {
     logger.warn(
       { adminId: (req as any).user?.id },

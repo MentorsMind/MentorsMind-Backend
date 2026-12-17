@@ -35,6 +35,9 @@ export class DisputeService {
     ]);
     const booking = bookingRows[0];
     if (!booking) throw createError(ErrorCode.DISPUTE_SESSION_NOT_FOUND, 404);
+    if (filedById !== booking.mentor_id && filedById !== booking.mentee_id) {
+      throw createError(ErrorCode.FORBIDDEN, 403);
+    }
 
     if (booking.escrow_id) {
       const { cancelEscrowRelease } = await import("../queues/escrow-release.queue");

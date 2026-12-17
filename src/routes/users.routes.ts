@@ -16,6 +16,7 @@ import { RecommendationController } from "../controllers/recommendation.controll
 import { MAX_AVATAR_SIZE_BYTES } from "../services/upload.service";
 import { createImageUploadMiddleware } from "../middleware/image-upload.middleware";
 import { noCacheMiddleware } from "../middleware/no-cache.middleware";
+import { getDeletionStatus } from "../controllers/gdpr.controller";
 
 // ---------------------------------------------------------------------------
 // Multer — in-memory storage for avatar uploads
@@ -28,8 +29,14 @@ const avatarUpload = createImageUploadMiddleware(MAX_AVATAR_SIZE_BYTES, [
 ]);
 
 const router = Router();
+export const accountRouter = Router();
 
 router.use(authenticate);
+accountRouter.use(authenticate);
+accountRouter.get(
+  "/deletion-status/:requestId",
+  asyncHandler(getDeletionStatus),
+);
 
 /**
  * @swagger
