@@ -23,6 +23,9 @@ export interface DataExportRequest {
   updated_at: Date;
 }
 
+const DATA_EXPORT_COLUMNS =
+  "id, user_id, status, file_path, file_size, checksum, error_message, requested_at, processed_at, expires_at, download_count, created_at, updated_at";
+
 export const DataExportRequestModel = {
   async create(userId: string): Promise<DataExportRequest> {
     const query = `
@@ -36,7 +39,7 @@ export const DataExportRequestModel = {
 
   async findLatestByUserId(userId: string): Promise<DataExportRequest | null> {
     const query = `
-            SELECT * FROM data_export_requests
+            SELECT ${DATA_EXPORT_COLUMNS} FROM data_export_requests
             WHERE user_id = $1
             ORDER BY requested_at DESC
             LIMIT 1;
@@ -46,7 +49,7 @@ export const DataExportRequestModel = {
   },
 
   async findById(id: string): Promise<DataExportRequest | null> {
-    const query = "SELECT * FROM data_export_requests WHERE id = $1;";
+    const query = `SELECT ${DATA_EXPORT_COLUMNS} FROM data_export_requests WHERE id = $1;`;
     const { rows } = await pool.query<DataExportRequest>(query, [id]);
     return rows[0] || null;
   },

@@ -39,6 +39,11 @@ export interface DisputeEvidenceRecord {
   created_at: Date;
 }
 
+const DISPUTE_COLUMNS = `id, tenant_id, session_id, filed_by_id, respondent_id,
+  type, reason, status, resolution_notes, created_at, updated_at, resolved_at`;
+const DISPUTE_EVIDENCE_COLUMNS =
+  "id, dispute_id, submitter_id, text_content, file_url, created_at";
+
 export const DisputeModel = {
   async create(data: {
     session_id: string;
@@ -82,7 +87,7 @@ export const DisputeModel = {
     client?: any,
   ): Promise<DisputeRecord | null> {
     const { query, params } = withCurrentTenantFilter(
-      `SELECT * FROM disputes
+      `SELECT ${DISPUTE_COLUMNS} FROM disputes
        WHERE session_id = $1
        AND status NOT IN ('resolved', 'dismissed')
        LIMIT 1`,
@@ -111,7 +116,7 @@ export const DisputeModel = {
     client?: any,
   ): Promise<DisputeRecord[]> {
     const { query, params } = withCurrentTenantFilter(
-      `SELECT * FROM disputes WHERE session_id = $1 ORDER BY created_at DESC`,
+      `SELECT ${DISPUTE_COLUMNS} FROM disputes WHERE session_id = $1 ORDER BY created_at DESC`,
       [sessionId],
     );
     const dbClient = client || pool;
@@ -121,7 +126,7 @@ export const DisputeModel = {
 
   async findById(id: string): Promise<DisputeRecord | null> {
     const { query, params } = withCurrentTenantFilter(
-      `SELECT * FROM disputes WHERE id = $1`,
+      `SELECT ${DISPUTE_COLUMNS} FROM disputes WHERE id = $1`,
       [id],
     );
     const { rows } = await pool.query<DisputeRecord>(query, params);
@@ -130,7 +135,7 @@ export const DisputeModel = {
 
   async findByUserId(userId: string): Promise<DisputeRecord[]> {
     const { query, params } = withCurrentTenantFilter(
-      `SELECT * FROM disputes WHERE filed_by_id = $1 OR respondent_id = $1`,
+      `SELECT ${DISPUTE_COLUMNS} FROM disputes WHERE filed_by_id = $1 OR respondent_id = $1`,
       [userId],
     );
     const { rows } = await pool.query<DisputeRecord>(
@@ -147,7 +152,7 @@ export const DisputeModel = {
    */
   async findAll(limit = 50, offset = 0): Promise<DisputeRecord[]> {
     const { query, params } = withCurrentTenantFilter(
-      `SELECT * FROM disputes`,
+      `SELECT ${DISPUTE_COLUMNS} FROM disputes`,
       [],
     );
     const nextIdx = params.length + 1;
@@ -160,7 +165,7 @@ export const DisputeModel = {
 
   async findUnresolvedOlderThanDays(days: number): Promise<DisputeRecord[]> {
     const { query, params } = withCurrentTenantFilter(
-      `SELECT * FROM disputes
+      `SELECT ${DISPUTE_COLUMNS} FROM disputes
        WHERE status != 'resolved'
        AND created_at < NOW() - make_interval(days => $1)`,
       [days],
@@ -221,7 +226,7 @@ export const DisputeModel = {
 
   async getEvidence(disputeId: string): Promise<DisputeEvidenceRecord[]> {
     const { rows } = await pool.query<DisputeEvidenceRecord>(
-      `SELECT * FROM dispute_evidence WHERE dispute_id = $1 ORDER BY created_at ASC`,
+      `SELECT ${DISPUTE_EVIDENCE_COLUMNS} FROM dispute_evidence WHERE dispute_id = $1 ORDER BY created_at ASC`,
       [disputeId],
     );
     return rows;
