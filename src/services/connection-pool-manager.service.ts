@@ -177,6 +177,7 @@ export class ConnectionPoolManager extends EventEmitter {
     this.evaluationInterval = setInterval(() => {
       this.evaluatePoolSize();
     }, this.config.evaluationIntervalMs);
+    this.evaluationInterval.unref();
   }
 
   private evaluatePoolSize(): void {
@@ -315,14 +316,18 @@ export class ConnectionPoolManager extends EventEmitter {
     return [...this.metrics];
   }
 
-  public async shutdown(): Promise<void> {
-    this.logger.info('Shutting down connection pool manager');
-    
+  public stop(): void {
     if (this.evaluationInterval) {
       clearInterval(this.evaluationInterval);
+      this.evaluationInterval = null;
     }
 
     this.healthService.stop();
+  }
+
+  public async shutdown(): Promise<void> {
+    this.logger.info('Shutting down connection pool manager');
+    this.stop();
 
     // Close all connections
     for (const conn of this.pool) {

@@ -38,6 +38,7 @@ import { goalReminderJob } from "./jobs/goalReminder.job";
 import keyRotationJob from "./jobs/keyRotation.job";
 import baselineRefreshJob from "./jobs/baselineRefresh.job";
 import { runReEncryptionJob } from "./jobs/re-encrypt-pii.job";
+import { disputeEscalationJob } from "./jobs/disputeEscalation.job";
 import {
   emailWorker,
   paymentWorker,
@@ -57,15 +58,21 @@ import {
   stopScheduler,
   startRetentionEnforcementWorker,
   stopRetentionEnforcementWorker,
+  startOutboxWorker,
+  stopOutboxWorker,
 } from "./workers";
 import { initializeEmailTemplates } from "./services/template-initializer.service";
 import { logger } from "./utils/logger.utils";
 import { validateRequiredTables } from "./utils/table-validator.utils";
 import { startPoolMonitor, stopPoolMonitor } from "./utils/pool-monitor.utils";
-import { stopMemoryMonitoring } from "./middleware/memory-monitor.middleware";
+import { stopPoolMonitoring } from "./config/database";
+import { stopAuthDebounceCleanup } from "./middleware/auth.middleware";
+import { stopAllSyncs as stopAllCalendarSyncs } from "./services/calendar-sync.service";
 import { JwksService } from "./services/jwks.service";
 import { registerBookingProjectionHandlers } from "./events/booking.projections";
 import { ProjectionService } from "./services/projection.service";
+import pool from "./config/database";
+import { redis } from "./config/redis";
 
 // Import queues for side effects
 import "./queues/bulk.queue";
@@ -150,6 +157,7 @@ startScheduler().catch((err) => {
   logger.error("Failed to start job scheduler", { error: err });
 });
 startRetentionEnforcementWorker();
+startOutboxWorker();
 
 // Subscribe to feature-flag update events so this instance's in-memory
 // flag cache invalidates within ~2s of any instance changing a flag
@@ -161,9 +169,14 @@ subscribeToFeatureFlagUpdates().catch((err) => {
 initializeCollaborationSocket(server);
 
 // Initialize GraphQL server
-initializeGraphQL(app).catch((err) => {
-  logger.error("Failed to initialize GraphQL server", { error: err });
-});
+let apolloServer: Awaited<ReturnType<typeof initializeGraphQL>> | null = null;
+initializeGraphQL(app)
+  .then((instance) => {
+    apolloServer = instance;
+  })
+  .catch((err) => {
+    logger.error("Failed to initialize GraphQL server", { error: err });
+  });
 
 // Start pool monitor
 startPoolMonitor();
@@ -180,6 +193,7 @@ stellarMonitorJob.start().catch((err) => {
 // Start scheduled database backup jobs (daily full, hourly WAL, retention)
 backupJob.initialize();
 goalReminderJob.initialize();
+disputeEscalationJob.initialize();
 
 // Start background exchange rate refresh
 import("./services/assetExchange.service")
@@ -208,9 +222,9 @@ async function shutdown(signal: string) {
   stellarMonitorJob.stop();
   backupJob.stop();
   goalReminderJob.stop();
+  disputeEscalationJob.stop();
   keyRotationJob.stop();
-  baselineRefreshJob.stop();
-  await Promise.all([
+  await Promise.allSettled([
     emailWorker.close(),
     paymentWorker.close(),
     escrowReleaseWorker.close(),
@@ -227,14 +241,16 @@ async function shutdown(signal: string) {
     taxReportingWorker.close(),
     stopScheduler(),
     stopRetentionEnforcementWorker(),
+    stopOutboxWorker(),
     Promise.resolve(stopPoolMonitor()),
-    // Clear the memory-monitor sampling interval so no orphaned timers keep
-    // the process alive or fire against a shutting-down server (issue #1077).
-    Promise.resolve(stopMemoryMonitoring()),
+    Promise.resolve(stopPoolMonitoring()),
+    apolloServer ? apolloServer.stop() : Promise.resolve(),
+    pool.end(),
+    redis.quit(),
   ]);
   server.close(() => {
     logger.info("HTTP server closed");
-    process.exit(0);
+    process.exitCode = 0;
   });
 }
 

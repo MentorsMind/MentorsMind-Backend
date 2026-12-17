@@ -11,9 +11,13 @@ async function bootstrap() {
   await loadSecrets();
   // Dynamic import ensures config/env.ts is evaluated AFTER secrets are merged
   await import("./server");
+
+  // Initialize scheduled dispute escalation cron job
+  const { disputeEscalationJob } = await import("./jobs/disputeEscalation.job");
+  disputeEscalationJob.initialize();
 }
 
 bootstrap().catch((err) => {
   process.stderr.write(`Fatal bootstrap error: ${err}\n`);
-  process.exit(1);
+  process.exitCode = 1;
 });

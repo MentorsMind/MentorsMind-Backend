@@ -1,15 +1,15 @@
 # -----------------------------------------------------------------------------
 # Stage 1 — builder: install all deps and compile TypeScript
 # -----------------------------------------------------------------------------
-FROM node:20-bookworm-slim AS builder
+FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 
 # Install pnpm (matches local toolchain)
 RUN npm install -g pnpm@9
 
-COPY package.json pnpm-lock.yaml* package-lock.json* ./
-RUN pnpm install --frozen-lockfile || npm install
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY . .
 RUN pnpm run build
@@ -17,7 +17,7 @@ RUN pnpm run build
 # -----------------------------------------------------------------------------
 # Stage 2 — runner: production image (Node slim, non-root, prod deps only)
 # -----------------------------------------------------------------------------
-FROM node:20-bookworm-slim AS runner
+FROM node:22-bookworm-slim AS runner
 
 WORKDIR /app
 

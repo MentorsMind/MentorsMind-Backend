@@ -16,11 +16,12 @@ import {
 import { LoginAttemptsService } from "../services/loginAttempts.service";
 import { WebAuthnService } from "../services/webauthn.service";
 import { MfaDeviceModel } from "../models/mfa-device.model";
+import { routeParam } from "../utils/route-params.utils";
 
 export const AuthController = {
   async register(req: Request, res: Response) {
     try {
-      const validatedData = registerSchema.parse(req).body;
+      const validatedData = (await registerSchema.parseAsync(req)).body;
       const result = await AuthService.register(validatedData);
 
       await AuditLogService.log({
@@ -56,55 +57,56 @@ export const AuthController = {
       const validatedData = loginSchema.parse(req).body;
       const { email } = validatedData;
 
-      // ── Check lockout status before attempting auth ──
-      const lockStatus = await LoginAttemptsService.getStatus(email);
+      // ── Lockout check performed by middleware (loginLockoutCheck) ──
+      // Middleware will return 429 if account is locked, so we never reach here if locked
 
-      if (lockStatus.locked) {
-        await AuditLogService.log({
-          userId: null,
-          action: "LOGIN_BLOCKED_LOCKOUT",
-          resourceType: "auth",
-          ipAddress,
-          userAgent,
-          metadata: {
-            email,
-            permanent: lockStatus.permanent,
-            attempts: lockStatus.attempts,
-          },
-        });
+      // ── Verify credentials (service: no HTTP concern) ──
+      const pre = await AuthService.verifyCredentials(validatedData, ipAddress, userAgent);
 
-        if (lockStatus.permanent) {
-          return res.status(429).json({
-            success: false,
-            error:
-              "Account permanently locked due to too many failed attempts. Contact support.",
-            captcha_required: true,
-          });
-        }
-
-        res.setHeader("Retry-After", String(lockStatus.retryAfter ?? 900));
-        return res.status(429).json({
-          success: false,
-          error: "Account temporarily locked. Too many failed login attempts.",
-          retry_after: lockStatus.retryAfter,
-          captcha_required: true,
-        });
-      }
-
-      // ── Attempt login ──
-      const result = await AuthService.login(
-        validatedData,
-        ipAddress,
-        userAgent,
-      );
-
-      if (result.mfaRequired) {
+      if (pre.mfaEnabled) {
+        const { AuthService: _a } = await import('../services/auth.service');
+        // Let the service handle MFA token generation (uses JWT_SECRET internally)
+        const mfaResult = await AuthService.login(validatedData, ipAddress, userAgent);
         return res.status(200).json({
           success: true,
           mfa_required: true,
-          mfa_token: result.mfaToken,
+          mfa_token: mfaResult.mfaToken,
         });
       }
+
+      // ── Adaptive authentication (controller: has access to req) ──
+      try {
+        const { AdaptiveAuthService } = await import('../services/adaptive-auth.service');
+        const adaptiveResult = await AdaptiveAuthService.authenticateAdaptive(req, {
+          userId: pre.userId,
+          email,
+          isLoginAttempt: true,
+        });
+
+        if (adaptiveResult.decision === 'block') {
+          await AuthService['logAuthAttempt'](pre.userId, email, false, 'Blocked by adaptive auth', ipAddress, userAgent, adaptiveResult.riskScore);
+          return res.status(403).json({ success: false, error: 'Login blocked due to security policy. Please try again later or contact support.' });
+        }
+
+        if (adaptiveResult.decision === 'challenge') {
+          await AuthService['logAuthAttempt'](pre.userId, email, false, 'Additional challenges required', ipAddress, userAgent, adaptiveResult.riskScore);
+          return res.status(200).json({
+            success: true,
+            challenges_required: true,
+            challenges: adaptiveResult.challenges,
+            session_id: adaptiveResult.sessionId,
+            risk_level: adaptiveResult.riskLevel,
+          });
+        }
+      } catch {
+        // Don't fail login if adaptive auth service is unavailable
+      }
+
+      // ── Complete login (issue tokens, create session) ──
+      const result = await AuthService.completeLogin(
+        pre.userId, pre.email, pre.role, pre.userTier,
+        pre._hash, pre._plaintext, ipAddress, userAgent,
+      );
 
       // Success — reset counter
       await LoginAttemptsService.resetAttempts(email);
@@ -323,8 +325,8 @@ export const AuthController = {
 
       const options = await WebAuthnService.generateRegistrationOptions({
         userId,
-        userName: user.email || userId,
-        userDisplayName: user.name || user.email || userId,
+        userName: (user as any).email || userId,
+        userDisplayName: (user as any).name || (user as any).email || userId,
         authenticatorAttachment,
         userVerification,
       });
@@ -435,9 +437,9 @@ export const AuthController = {
       const { TokenService } = await import("../services/token.service");
       const tokens = await TokenService.issueTokens(
         userId,
-        user.email,
+        (user as any).email,
         user.role || "user",
-        user.user_tier || "free",
+        (user as any).user_tier || "free",
         undefined,
         { ipAddress: extractIpAddress(req as any) },
         true, // mfaVerified — passkey counts as strong auth
@@ -496,7 +498,7 @@ export const AuthController = {
         return res.status(401).json({ success: false, error: "Unauthorized" });
       }
 
-      const removed = await MfaDeviceModel.remove(req.params.id, userId);
+      const removed = await MfaDeviceModel.remove(routeParam(req.params.id), userId);
       if (!removed) {
         return res.status(404).json({ success: false, error: "Device not found" });
       }
@@ -505,7 +507,7 @@ export const AuthController = {
         userId,
         action: "PASSKEY_DEVICE_REMOVED",
         resourceType: "auth",
-        resourceId: req.params.id,
+        resourceId: routeParam(req.params.id),
         ipAddress: extractIpAddress(req),
         userAgent: req.headers["user-agent"] || null,
       });

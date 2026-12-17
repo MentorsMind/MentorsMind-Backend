@@ -4,3 +4,4 @@ import { logger } from "./logger";
 
 export { logger, Logger } from "./logger";
 export default logger;
+export { logger, Logger, logger as default } from "./logger";

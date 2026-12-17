@@ -1,4 +1,6 @@
 import { Response } from "express";
+import { Queue } from "bullmq";
+import { QUEUE_NAMES, redisConnection } from "../queues/queue.config";
 import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import { AdminService } from "../services/admin.service";
 import { ResponseUtil } from "../utils/response.utils";
@@ -14,6 +16,7 @@ import { AuditLogArchivalJob } from "../jobs/auditLog.job";
 import { accountDeletionService } from "../services/accountDeletion.service";
 import { WebhookService } from "../services/webhook.service";
 import { PaymentReconciliationService } from "../services/payment-reconciliation.service";
+import { routeParam } from "../utils/route-params.utils";
 
 export const AdminController = {
   /** GET /admin/stats */
@@ -294,7 +297,7 @@ export const AdminController = {
   async reviewPaymentReconciliation(req: AuthenticatedRequest, res: Response): Promise<void> {
     const { status, notes } = req.body ?? {};
     const updated = await PaymentReconciliationService.reviewDiscrepancy(
-      req.params.id,
+      routeParam(req.params.id),
       req.user!.id,
       status,
       notes,
@@ -379,7 +382,7 @@ export const AdminController = {
     _req: AuthenticatedRequest,
     res: Response,
   ): Promise<void> {
-    const result = await keyRotationJob.run();
+    const result = await (keyRotationJob as any).run();
     ResponseUtil.success(res, result, "Encryption key rotation job completed");
   },
 
@@ -714,8 +717,6 @@ export const AdminController = {
     res: Response,
   ): Promise<void> {
     try {
-      const { Queue } = require("bullmq");
-      const { QUEUE_NAMES, redisConnection } = require("../queues/queue.config");
       const stellarQueue = new Queue(QUEUE_NAMES.STELLAR_TX, { connection: redisConnection });
       
       const failedJobs = await stellarQueue.getFailed();

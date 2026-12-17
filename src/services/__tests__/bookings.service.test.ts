@@ -12,9 +12,17 @@ import { QueueService } from '../queue.service';
 import { LoyaltyService } from '../loyalty.service';
 import { SessionSummaryModel } from '../../models/session-summary.model';
 
+const mockClient = {
+  query: jest.fn(),
+  release: jest.fn(),
+};
+
 jest.mock('../../models/booking.model');
 jest.mock('../../config/database', () => ({
-  db: { query: jest.fn() }
+  db: {
+    query: jest.fn(),
+    connect: jest.fn(),
+  }
 }));
 jest.mock('../cache.service');
 jest.mock('../socket.service');
@@ -40,6 +48,13 @@ describe('BookingsService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (SorobanEscrowService.isConfigured as jest.Mock).mockReturnValue(true);
+    (db.connect as jest.Mock).mockResolvedValue(mockClient);
+    mockClient.query.mockImplementation(async (sql: string, params?: any[]) => {
+      if (typeof sql === 'string' && sql.includes('pg_try_advisory_xact_lock')) {
+        return { rows: [{ locked: true }] };
+      }
+      return (db.query as jest.Mock)(sql, params);
+    });
   });
 
   describe('createBooking', () => {
@@ -69,6 +84,122 @@ describe('BookingsService', () => {
         currency: 'XLM',
         usdEquivalent: '10.00'
       }));
+    });
+
+    it('sets usdEquivalent to null when exchange rate is stale (> 5 minutes)', async () => {
+      (db.query as jest.Mock).mockResolvedValue({
+        rows: [
+          { id: 'mentee-1', role: 'mentee', status: 'active' },
+          { id: 'mentor-1', role: 'mentor', status: 'active' }
+        ]
+      });
+      (BookingModel.checkConflict as jest.Mock).mockResolvedValue(false);
+      (MentorsService.findById as jest.Mock).mockResolvedValue({ hourly_rate: 100 });
+      const staleTimestamp = new Date(Date.now() - 10 * 60 * 1000).toISOString(); // 10 minutes ago
+      (AssetExchangeService.getRate as jest.Mock).mockResolvedValue({
+        rate: '0.1',
+        fetchedAt: staleTimestamp,
+      });
+      (BookingModel.create as jest.Mock).mockResolvedValue({ id: 'booking-stale' });
+
+      const result = await BookingsService.createBooking({
+        menteeId: 'mentee-1',
+        mentorId: 'mentor-1',
+        scheduledAt: futureDate,
+        durationMinutes: 60,
+        topic: 'Test Stale Exchange Rate'
+      });
+
+      expect(result.id).toBe('booking-stale');
+      expect(BookingModel.create).toHaveBeenCalledWith(expect.objectContaining({
+        amount: '100.0000000',
+        currency: 'XLM',
+        usdEquivalent: null
+      }));
+    });
+
+    it('sets usdEquivalent to null when exchange rate fetchedAt is an invalid date', async () => {
+      (db.query as jest.Mock).mockResolvedValue({
+        rows: [
+          { id: 'mentee-1', role: 'mentee', status: 'active' },
+          { id: 'mentor-1', role: 'mentor', status: 'active' }
+        ]
+      });
+      (BookingModel.checkConflict as jest.Mock).mockResolvedValue(false);
+      (MentorsService.findById as jest.Mock).mockResolvedValue({ hourly_rate: 100 });
+      (AssetExchangeService.getRate as jest.Mock).mockResolvedValue({
+        rate: '0.1',
+        fetchedAt: 'invalid-iso-date',
+      });
+      (BookingModel.create as jest.Mock).mockResolvedValue({ id: 'booking-invalid-date' });
+
+      const result = await BookingsService.createBooking({
+        menteeId: 'mentee-1',
+        mentorId: 'mentor-1',
+        scheduledAt: futureDate,
+        durationMinutes: 60,
+        topic: 'Test Invalid Timestamp'
+      });
+
+      expect(result.id).toBe('booking-invalid-date');
+      expect(BookingModel.create).toHaveBeenCalledWith(expect.objectContaining({
+        amount: '100.0000000',
+        currency: 'XLM',
+        usdEquivalent: null
+      }));
+    });
+
+    it('computes usdEquivalent when exchange rate is fresh (< 5 minutes)', async () => {
+      (db.query as jest.Mock).mockResolvedValue({
+        rows: [
+          { id: 'mentee-1', role: 'mentee', status: 'active' },
+          { id: 'mentor-1', role: 'mentor', status: 'active' }
+        ]
+      });
+      (BookingModel.checkConflict as jest.Mock).mockResolvedValue(false);
+      (MentorsService.findById as jest.Mock).mockResolvedValue({ hourly_rate: 100 });
+      const freshTimestamp = new Date(Date.now() - 30 * 1000).toISOString(); // 30 seconds ago
+      (AssetExchangeService.getRate as jest.Mock).mockResolvedValue({
+        rate: '0.1',
+        fetchedAt: freshTimestamp,
+      });
+      (BookingModel.create as jest.Mock).mockResolvedValue({ id: 'booking-fresh' });
+
+      const result = await BookingsService.createBooking({
+        menteeId: 'mentee-1',
+        mentorId: 'mentor-1',
+        scheduledAt: futureDate,
+        durationMinutes: 60,
+        topic: 'Test Fresh Exchange Rate'
+      });
+
+      expect(result.id).toBe('booking-fresh');
+      expect(BookingModel.create).toHaveBeenCalledWith(expect.objectContaining({
+        amount: '100.0000000',
+        currency: 'XLM',
+        usdEquivalent: '10.00'
+      }));
+    });
+
+    it('throws 409 conflict if advisory lock cannot be acquired', async () => {
+      mockClient.query.mockImplementation(async (sql: string) => {
+        if (typeof sql === 'string' && sql.includes('pg_try_advisory_xact_lock')) {
+          return { rows: [{ locked: false }] };
+        }
+        return { rows: [] };
+      });
+
+      await expect(
+        BookingsService.createBooking({
+          menteeId: 'mentee-1',
+          mentorId: 'mentor-1',
+          scheduledAt: futureDate,
+          durationMinutes: 60,
+          topic: 'Test',
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+      });
     });
 
     it('throws if mentee is suspended', async () => {
@@ -128,6 +259,25 @@ describe('BookingsService', () => {
       const result = await BookingsService.getUserBookings('user-1');
       expect(result.total).toBe(1);
       expect(CacheService.set).toHaveBeenCalled();
+    });
+
+    it('bypasses the unfiltered cache for status-filtered bookings', async () => {
+      const result = { bookings: [{ id: 'b-no-show', status: 'no_show' }], total: 1 };
+      (CacheService.get as jest.Mock).mockResolvedValue({
+        bookings: [{ id: 'b-confirmed', status: 'confirmed' }],
+        total: 1,
+      });
+      (BookingModel.findByUserId as jest.Mock).mockResolvedValue(result);
+
+      await expect(
+        BookingsService.getUserBookings('user-1', { status: 'no_show' }),
+      ).resolves.toEqual(result);
+
+      expect(CacheService.get).not.toHaveBeenCalled();
+      expect(BookingModel.findByUserId).toHaveBeenCalledWith('user-1', {
+        status: 'no_show',
+      });
+      expect(CacheService.set).not.toHaveBeenCalled();
     });
   });
 

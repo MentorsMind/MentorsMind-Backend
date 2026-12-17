@@ -2,6 +2,26 @@ import { PushNotificationService } from "../push-notification.service";
 import { PushTokensModel } from "../../models/push-tokens.model";
 import pool from "../../config/database";
 
+jest.mock("../../config/env", () => ({
+  __esModule: true,
+  env: {
+    FIREBASE_PROJECT_ID: undefined,
+    FIREBASE_PRIVATE_KEY: undefined,
+    FIREBASE_CLIENT_EMAIL: undefined,
+  },
+}));
+
+jest.mock("../../utils/logger.utils", () => ({
+  __esModule: true,
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+
+jest.mock("../../config/metrics", () => ({
+  __esModule: true,
+  pushTokenInvalidTotal: { inc: jest.fn() },
+  pushNotificationsSentTotal: { inc: jest.fn() },
+}));
+
 jest.mock("../../config/database", () => ({
   __esModule: true,
   default: {
@@ -64,6 +84,37 @@ describe("PushNotificationService (#919)", () => {
       expect(result.success).toBe(true);
       expect(result.successCount).toBe(1);
       expect(PushTokensModel.updateLastUsed).toHaveBeenCalledWith("fcm_token_123");
+    });
+  });
+
+  describe("delivery IDs (#1639)", () => {
+    it("generates UUID-based delivery IDs without Math.random", async () => {
+      (PushTokensModel.getActiveTokensByUserId as jest.Mock).mockResolvedValue([
+        { id: "tok-1", user_id: "user-1", token: "tok_a", device_type: "ios" },
+        { id: "tok-2", user_id: "user-1", token: "tok_b", device_type: "android" },
+      ]);
+      (PushTokensModel.updateLastUsed as jest.Mock).mockResolvedValue(true);
+
+      const service = PushNotificationService as unknown as {
+        recordAnalytics: (record: { id: string }) => void;
+      };
+      const recordSpy = jest.spyOn(service, "recordAnalytics");
+      const randomSpy = jest.spyOn(Math, "random");
+
+      await PushNotificationService.sendToUser("user-1", { title: "Hi", body: "There" });
+
+      const ids = recordSpy.mock.calls.map(([record]) => record.id);
+      expect(ids).toHaveLength(2);
+      for (const id of ids) {
+        expect(id).toMatch(
+          /^del_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        );
+      }
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(randomSpy).not.toHaveBeenCalled();
+
+      recordSpy.mockRestore();
+      randomSpy.mockRestore();
     });
   });
 

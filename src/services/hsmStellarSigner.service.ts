@@ -18,9 +18,50 @@
 
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { env } from "../config/env";
-import { Logger } from "../utils/logger.utils";
+import { Logger, logger } from "../utils/logger.utils";
 import { hsmService, type HsmKeyMetadata } from "./hsm.service";
 import hsmConfig from "../config/hsm.config";
+
+/**
+ * Resolve the HSM provider from the validated env configuration.
+ * `env.HSM_PROVIDER` is validated at startup (see src/config/env.ts) whenever
+ * `HSM_ENABLED=true`, so we prefer it over the legacy hsm.config defaults.
+ */
+function resolveConfiguredHsmProvider(): StellarSigningProvider | null {
+  const rawProvider = (env.HSM_PROVIDER ?? hsmConfig.provider ?? "").toString().trim().toLowerCase();
+  if (rawProvider === "aws_cloudhsm") return "aws_cloudhsm";
+  if (rawProvider === "pkcs11" || rawProvider === "softhsm") return "pkcs11";
+  if (rawProvider === "software") return "software";
+  return null;
+}
+
+/**
+ * Validate that the provider-specific credentials required for HSM signing are
+ * present. Startup validation in env.ts already enforces this, but we re-check
+ * here so that misconfiguration surfaces a clear error at signing time too.
+ */
+function assertProviderCredentials(provider: StellarSigningProvider): void {
+  if (provider === "aws_cloudhsm") {
+    const missing: string[] = [];
+    if (!env.AWS_CLOUDHSM_CLUSTER_ID) missing.push("AWS_CLOUDHSM_CLUSTER_ID");
+    if (!env.AWS_CLOUDHSM_KEY_HANDLE) missing.push("AWS_CLOUDHSM_KEY_HANDLE");
+    if (missing.length > 0) {
+      throw new Error(
+        `HSM provider 'aws_cloudhsm' is enabled but missing required credentials: ${missing.join(", ")}.`,
+      );
+    }
+  } else if (provider === "pkcs11") {
+    const missing: string[] = [];
+    if (!env.PKCS11_LIBRARY_PATH) missing.push("PKCS11_LIBRARY_PATH");
+    if (!env.PKCS11_SLOT_ID) missing.push("PKCS11_SLOT_ID");
+    if (!env.PKCS11_PIN) missing.push("PKCS11_PIN");
+    if (missing.length > 0) {
+      throw new Error(
+        `HSM provider 'pkcs11' is enabled but missing required credentials: ${missing.join(", ")}.`,
+      );
+    }
+  }
+}
 
 type StellarSigningProvider = "aws_cloudhsm" | "pkcs11" | "software";
 
@@ -53,13 +94,28 @@ function resolveProvider(): {
   provider: StellarSigningProvider;
   mode: "hsm" | "fallback";
 } {
-  if (hsmConfig.enabled) {
-    if (hsmConfig.provider === "aws_cloudhsm") {
-      return { provider: "aws_cloudhsm", mode: "hsm" };
+  const hsmEnabled = env.HSM_ENABLED === true || hsmConfig.enabled;
+
+  if (hsmEnabled) {
+    const configured = resolveConfiguredHsmProvider();
+
+    if (!configured || configured === "software") {
+      throw new Error(
+        "HSM_ENABLED=true but HSM_PROVIDER is not set to a supported HSM provider " +
+          "(aws_cloudhsm or pkcs11). Refusing to silently fall back to a plaintext secret.",
+      );
     }
-    if (hsmConfig.provider === "pkcs11" || hsmConfig.provider === "softhsm") {
-      return { provider: "pkcs11", mode: "hsm" };
+
+    assertProviderCredentials(configured);
+
+    if (!env.STELLAR_HSM_PUBLIC_KEY) {
+      throw new Error(
+        "HSM_ENABLED=true but STELLAR_HSM_PUBLIC_KEY is not configured. " +
+          "Provision the platform Stellar key in the HSM and set STELLAR_HSM_PUBLIC_KEY.",
+      );
     }
+
+    return { provider: configured, mode: "hsm" };
   }
 
   const nodeEnv = env.NODE_ENV || "development";
@@ -126,7 +182,7 @@ export function getPlatformPublicKey(): string | null {
   if (provider.mode === "hsm") {
     // Public key is resolved from the HSM-backed key (safe to expose).
     // In production this comes from the HSM platform key provisioning step.
-    return env.STELLAR_FUNDING_PUBLIC_KEY || null;
+    return env.STELLAR_HSM_PUBLIC_KEY || env.STELLAR_FUNDING_PUBLIC_KEY || null;
   }
 
   const secret = env.STELLAR_FUNDING_SECRET;
@@ -211,7 +267,7 @@ async function getHsmKeypairForProvider(
     const platformKey = keys.find((k) => k.label.toLowerCase().includes("stellar"));
 
     if (platformKey) {
-      const platformPublic = env.STELLAR_FUNDING_PUBLIC_KEY;
+      const platformPublic = env.STELLAR_HSM_PUBLIC_KEY || env.STELLAR_FUNDING_PUBLIC_KEY;
       if (platformPublic) {
         // Construct a keypair whose signing is delegated to the HSM via the
         // crypto.subtle-backed custom identity.  For the scope of this issue
@@ -253,8 +309,10 @@ export async function provisionPlatformKeyInHsm(): Promise<void> {
     // key is stored in the HSM key registry for lookup.
     const publicKey = getPlatformPublicKey();
     if (!publicKey) {
-      logger.warn("No platform public key available to provision in HSM");
-      return;
+      throw new Error(
+        "No platform public key available to provision in HSM. " +
+          "Set STELLAR_HSM_PUBLIC_KEY before provisioning the platform key.",
+      );
     }
 
     logger.info("Platform Stellar key provisioned in HSM", {

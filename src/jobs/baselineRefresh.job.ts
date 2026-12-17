@@ -1,4 +1,5 @@
-﻿/**
+﻿import { CronJob } from 'cron';
+/**
  * Baseline Refresh Job
  *
  * Nightly job that refreshes the Redis-backed rolling baselines consumed by
@@ -15,7 +16,7 @@
 
 import { AccessRiskModel } from "../models/access-risk.model";
 import { BaselineStore } from "../services/baseline-store.service";
-import { Logger } from "../utils/logger.utils";
+import { Logger, logger } from "../utils/logger.utils";
 
 const BASELINE_WINDOW_DAYS = 30;
 
@@ -90,9 +91,7 @@ class BaselineRefreshJob {
       return;
     }
 
-    try {
-      const { CronJob } = require("cron");
-      this.job = new CronJob("0 2 * * *", async () => {
+    try {      this.job = new CronJob("0 2 * * *", async () => {
         try {
           await runBaselineRefresh();
         } catch (error) {
@@ -102,7 +101,7 @@ class BaselineRefreshJob {
         }
       });
 
-      this.job.start();
+      this.job!.start();
       logger.info("Baseline refresh job started (daily at 2 AM UTC)");
     } catch (error) {
       logger.warn("Failed to start baseline refresh job", {

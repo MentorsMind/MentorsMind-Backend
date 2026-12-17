@@ -18,7 +18,7 @@ dotenv.config({
 // ---------------------------------------------------------------------------
 // Schema
 // ---------------------------------------------------------------------------
-const envSchema = z.object({
+export const envSchema = z.object({
   // Server
 
   // Multi-Region Overrides
@@ -87,7 +87,7 @@ const envSchema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().default("7d"), // Reduced from 30d
   /** Previous JWT secret — accepted during rotation window, then removed. */
   JWT_SECRET_PREVIOUS: z.string().optional(),
-  PII_ENCRYPTION_KEYS: z.string().min(1, "PII_ENCRYPTION_KEYS is required for production").optional(),
+  PII_ENCRYPTION_KEYS: z.string().min(1, "PII_ENCRYPTION_KEYS is required in production").optional(),
   PII_ENCRYPTION_CURRENT_KEY_VERSION: z.string().default("1"),
 
   // File Signing — separate secret for file access tokens (prevents conflation with JWT_SECRET)
@@ -102,13 +102,49 @@ const envSchema = z.object({
 
   // Stellar
   STELLAR_NETWORK: z.enum(["testnet", "mainnet"]).default("testnet"),
+  STELLAR_API_TIMEOUT_MS: z
+    .string()
+    .regex(/^\d+$/, "STELLAR_API_TIMEOUT_MS must be a non-negative integer")
+    .default("10000"),
   STELLAR_HORIZON_URL: z
     .string()
     .url("STELLAR_HORIZON_URL must be a valid URL"),
+  SOROBAN_RPC_URL: z
+    .string()
+    .url("SOROBAN_RPC_URL must be a valid URL")
+    .default("https://soroban-testnet.stellar.org"),
   PLATFORM_PUBLIC_KEY: z.string().optional(),
-  PLATFORM_SECRET_KEY: z.string().optional(),
+  PLATFORM_SECRET_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === ""
+        ? undefined
+        : typeof value === "string"
+          ? value.trim()
+          : value,
+    z
+      .string()
+      .regex(
+        /^S[A-Z2-7]{55}$/,
+        "PLATFORM_SECRET_KEY must be a valid Stellar secret seed",
+      )
+      .optional(),
+  ),
+  SOROBAN_VESTING_CONTRACT_ADDRESS: z.string().optional(),
+  VESTING_CONTRACT_ADDRESS: z.string().optional(),
   /** Public key of the HSM-provisioned platform Stellar key (issue #982) */
   STELLAR_FUNDING_PUBLIC_KEY: z.string().optional(),
+  /** Timeout in ms for Stellar Horizon HTTP requests (issue #1215) */
+  STELLAR_REQUEST_TIMEOUT_MS: z
+    .string()
+    .regex(/^\d+$/, "STELLAR_REQUEST_TIMEOUT_MS must be a non-negative integer")
+    .refine((value) => Number(value) > 0, "STELLAR_REQUEST_TIMEOUT_MS must be positive")
+    .default("10000"),
+  /** Initial XLM balance for newly created Stellar wallets; >= 1 XLM base reserve. */
+  STELLAR_STARTING_BALANCE: z
+    .string()
+    .regex(/^\d+(\.\d{1,7})?$/, "STELLAR_STARTING_BALANCE must be a positive decimal string")
+    .refine((value) => Number(value) >= 1, "STELLAR_STARTING_BALANCE must be at least 1 XLM")
+    .default("1.5"),
 
   // CORS
   CORS_ORIGIN: z
@@ -124,8 +160,18 @@ const envSchema = z.object({
     .default("86400"),
 
   // Rate Limiting
-  RATE_LIMIT_WINDOW_MS: z.string().regex(/^\d+$/).default("900000"),
-  RATE_LIMIT_MAX_REQUESTS: z.string().regex(/^\d+$/).default("100"),
+  RATE_LIMIT_WINDOW_MS: z
+    .string()
+    .regex(/^\d+$/, "RATE_LIMIT_WINDOW_MS must be a positive integer")
+    .transform(Number)
+    .refine(v => v >= 1000, "Must be at least 1000ms")
+    .default(900000),
+  RATE_LIMIT_MAX_REQUESTS: z
+    .string()
+    .regex(/^\d+$/, "RATE_LIMIT_MAX_REQUESTS must be a positive integer")
+    .transform(Number)
+    .refine(v => v >= 1 && v <= 10000, "Must be between 1 and 10000")
+    .default(100),
 
   // Email (SMTP)
   SMTP_HOST: z.string().optional(),
@@ -136,6 +182,7 @@ const envSchema = z.object({
   GMAIL_USER: z.string().optional(),
   GMAIL_PASS: z.string().optional(),
   FROM_EMAIL: z.string().email().default("noreply@mentorminds.com"),
+  ADMIN_ALERT_EMAIL: z.string().email().optional(),
 
   // Email provider selection: sendgrid | mailgun | smtp (default: smtp)
   EMAIL_PROVIDER: z.enum(["sendgrid", "mailgun", "smtp"]).default("smtp"),
@@ -259,6 +306,7 @@ const envSchema = z.object({
   
   // Audit & Compliance
   AUDIT_LOG_RETENTION_DAYS: z.string().regex(/^\d+$/).default("2555"), // 7 years
+  AUDIT_HMAC_SECRET: z.string().min(32, "AUDIT_HMAC_SECRET must be at least 32 characters for SOC 2 compliance"),
   PCI_COMPLIANCE_MODE: z.enum(["true", "false"]).default("false"),
   GDPR_COMPLIANCE_MODE: z.enum(["true", "false"]).default("true"),
 
@@ -327,6 +375,24 @@ const envSchema = z.object({
   // Stellar (additional keys)
   STELLAR_FUNDING_SECRET: z.string().optional(),
 
+  // HSM signing (issue #1589) — validated in .superRefine() below when enabled
+  HSM_ENABLED: z.enum(["true", "false"]).default("false"),
+  HSM_PROVIDER: z.enum(["aws_cloudhsm", "pkcs11", "softhsm"]).optional(),
+  /** Public key of the HSM-provisioned Stellar signing key */
+  STELLAR_HSM_PUBLIC_KEY: z.string().optional(),
+  // AWS CloudHSM credentials
+  HSM_AWS_REGION: z.string().optional(),
+  HSM_AWS_ACCESS_KEY_ID: z.string().optional(),
+  HSM_AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  HSM_CLUSTER_ID: z.string().optional(),
+  HSM_KEY_ID: z.string().optional(),
+  // PKCS#11 / SoftHSM credentials
+  HSM_PKCS11_LIBRARY_PATH: z.string().optional(),
+  HSM_PKCS11_TOKEN_LABEL: z.string().optional(),
+  HSM_PKCS11_PIN: z.string().optional(),
+  HSM_PKCS11_SLOT: z.string().optional(),
+  HSM_PKCS11_KEY_LABEL: z.string().optional(),
+
   // Recording / Video
   RECORDING_PROVIDER: z.string().optional(),
   AWS_IVS_CHANNEL_ARN: z.string().optional(),
@@ -360,6 +426,145 @@ const envSchema = z.object({
   // When CDN_BASE_URL is set, EmailCDNService uses it; otherwise this provides
   // the fallback absolute URL prefix so email clients always get absolute URLs.
   EMAIL_ASSETS_BASE_URL: z.string().url().optional(),
+
+  // Multi-region replication & failover (consumed by config/region.config.ts)
+  REPLICATION_ENABLED: z.enum(["true", "false"]).optional(),
+  REPLICATION_MAX_LAG_MS: z.string().regex(/^\d+$/).optional(),
+  REPLICATION_RETRY_MAX_ATTEMPTS: z.string().regex(/^\d+$/).optional(),
+  REPLICATION_RETRY_BACKOFF_MS: z.string().regex(/^\d+$/).optional(),
+  REPLICATION_RETRY_MAX_BACKOFF_MS: z.string().regex(/^\d+$/).optional(),
+  AUTOMATIC_FAILOVER: z.enum(["true", "false"]).optional(),
+  HEALTH_CHECK_INTERVAL_MS: z.string().regex(/^\d+$/).optional(),
+  CIRCUIT_BREAKER_ENABLED: z.enum(["true", "false"]).optional(),
+  CIRCUIT_BREAKER_FAILURE_THRESHOLD: z.string().regex(/^\d+$/).optional(),
+  CIRCUIT_BREAKER_RESET_TIMEOUT_MS: z.string().regex(/^\d+$/).optional(),
+
+  // Stale data cleanup (consumed by jobs/stale-data-cleanup.job.ts)
+  PUSH_TOKEN_RETENTION_DAYS: z.string().regex(/^\d+$/).optional(),
+  NOTIFICATION_DELIVERY_RETENTION_DAYS: z.string().regex(/^\d+$/).optional(),
+  WEBHOOK_DELIVERY_RETENTION_DAYS: z.string().regex(/^\d+$/).optional(),
+  CHATBOT_MESSAGE_RETENTION_DAYS: z.string().regex(/^\d+$/).optional(),
+  STALE_CLEANUP_DRY_RUN: z.enum(["true", "false"]).optional(),
+}).superRefine((data, ctx) => {
+  if (
+    (data.SOROBAN_VESTING_CONTRACT_ADDRESS || data.VESTING_CONTRACT_ADDRESS) &&
+    !data.PLATFORM_SECRET_KEY
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        "PLATFORM_SECRET_KEY is required when a vesting contract is configured",
+      path: ["PLATFORM_SECRET_KEY"],
+    });
+  }
+
+  if (['production', 'staging'].includes(data.NODE_ENV) && !data.PII_ENCRYPTION_KEYS) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'PII_ENCRYPTION_KEYS is required in production',
+      path: ['PII_ENCRYPTION_KEYS'],
+    });
+  }
+  if (data.NODE_ENV === 'production' && !data.FILE_SIGNING_SECRET) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'FILE_SIGNING_SECRET is required when NODE_ENV=production',
+      path: ['FILE_SIGNING_SECRET'],
+    });
+  }
+  if (data.NODE_ENV === 'production' && !data.CACHE_KEY_HMAC_SECRET) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'CACHE_KEY_HMAC_SECRET is required when NODE_ENV=production',
+      path: ['CACHE_KEY_HMAC_SECRET'],
+    });
+  }
+
+  // HSM signing fail-fast validation (issue #1589)
+  if (data.HSM_ENABLED === "true") {
+    if (!data.HSM_PROVIDER) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "HSM_PROVIDER is required when HSM_ENABLED=true (one of aws_cloudhsm, pkcs11, softhsm)",
+        path: ["HSM_PROVIDER"],
+      });
+    }
+
+    if (!data.STELLAR_HSM_PUBLIC_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "STELLAR_HSM_PUBLIC_KEY is required when HSM_ENABLED=true",
+        path: ["STELLAR_HSM_PUBLIC_KEY"],
+      });
+    }
+
+    if (data.HSM_PROVIDER === "aws_cloudhsm") {
+      if (!data.HSM_AWS_REGION) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "HSM_AWS_REGION is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_AWS_REGION"],
+        });
+      }
+      if (!data.HSM_AWS_ACCESS_KEY_ID) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "HSM_AWS_ACCESS_KEY_ID is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_AWS_ACCESS_KEY_ID"],
+        });
+      }
+      if (!data.HSM_AWS_SECRET_ACCESS_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "HSM_AWS_SECRET_ACCESS_KEY is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_AWS_SECRET_ACCESS_KEY"],
+        });
+      }
+      if (!data.HSM_CLUSTER_ID) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "HSM_CLUSTER_ID is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_CLUSTER_ID"],
+        });
+      }
+      if (!data.HSM_KEY_ID) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "HSM_KEY_ID is required when HSM_PROVIDER=aws_cloudhsm",
+          path: ["HSM_KEY_ID"],
+        });
+      }
+    }
+
+    if (data.HSM_PROVIDER === "pkcs11" || data.HSM_PROVIDER === "softhsm") {
+      if (!data.HSM_PKCS11_LIBRARY_PATH) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HSM_PKCS11_LIBRARY_PATH is required when HSM_PROVIDER=${data.HSM_PROVIDER}`,
+          path: ["HSM_PKCS11_LIBRARY_PATH"],
+        });
+      }
+      if (!data.HSM_PKCS11_TOKEN_LABEL) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HSM_PKCS11_TOKEN_LABEL is required when HSM_PROVIDER=${data.HSM_PROVIDER}`,
+          path: ["HSM_PKCS11_TOKEN_LABEL"],
+        });
+      }
+      if (!data.HSM_PKCS11_PIN) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HSM_PKCS11_PIN is required when HSM_PROVIDER=${data.HSM_PROVIDER}`,
+          path: ["HSM_PKCS11_PIN"],
+        });
+      }
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -372,6 +577,7 @@ const SENSITIVE_KEYS = new Set([
   "JWT_SECRET_PREVIOUS",
   "FILE_SIGNING_SECRET",
   "CACHE_KEY_HMAC_SECRET",
+  "AUDIT_HMAC_SECRET",
   "PII_ENCRYPTION_KEYS",
   "PLATFORM_SECRET_KEY",
   "SMTP_PASS",
@@ -394,10 +600,12 @@ const SENSITIVE_KEYS = new Set([
   "STRIPE_WEBHOOK_SECRET",
   "STELLAR_FUNDING_SECRET",
   "TWILIO_AUTH_TOKEN",
+  "HSM_AWS_SECRET_ACCESS_KEY",
+  "HSM_PKCS11_PIN",
 ]);
 
 // Additional security validations for production
-function performSecurityValidation(env: Record<string, any>) {
+export function performSecurityValidation(env: Record<string, any>) {
   const errors: string[] = [];
   const warnings: string[] = [];
   
@@ -457,12 +665,24 @@ function performSecurityValidation(env: Record<string, any>) {
   // Fail on errors
   if (errors.length > 0) {
     process.stderr.write(`\nSecurity validation errors:\n${errors.map(e => `  - ${e}`).join('\n')}\n\n`);
-    process.exit(1);
+    throw new Error("Production security validation failed");
   }
 }
 
 function validateEnv() {
-  const result = envSchema.safeParse(process.env);
+  let result = envSchema.safeParse(process.env);
+
+  if (
+    !result.success &&
+    result.error.issues.some((issue) => issue.path[0] === "ADMIN_ALERT_EMAIL")
+  ) {
+    process.stderr.write(
+      "Warning: ADMIN_ALERT_EMAIL is invalid; backup alert emails are disabled.\n",
+    );
+    const envWithoutInvalidAdminEmail = { ...process.env };
+    delete envWithoutInvalidAdminEmail.ADMIN_ALERT_EMAIL;
+    result = envSchema.safeParse(envWithoutInvalidAdminEmail);
+  }
 
   if (!result.success) {
     const formatted = result.error.issues
@@ -478,7 +698,7 @@ function validateEnv() {
     process.stderr.write(
       `\nInvalid environment configuration:\n${formatted}\n\nCheck your .env file against .env.example\n\n`,
     );
-    process.exit(1);
+    throw new Error("Environment validation failed");
   }
 
   // Perform additional security validation

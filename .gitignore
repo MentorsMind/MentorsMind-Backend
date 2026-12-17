@@ -11,6 +11,8 @@ yarn.lock
 # Build outputs
 dist/
 build/
+target/
+tsc-trace/
 *.tsbuildinfo
 packages/*/dist/
 

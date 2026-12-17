@@ -1,5 +1,5 @@
-﻿import { Logger } from "../utils/logger.utils";
-import { TranscriptionSegment } from "./ai-transcription.service";
+﻿import { logger } from "../utils/logger.utils";
+import type { TranscriptSegment as TranscriptionSegment } from "./transcription.service";
 
 export interface ActionItem {
   id: string;
@@ -123,7 +123,7 @@ export class MeetingSummarizerService {
   private calculateDuration(transcription: TranscriptionSegment[]): number {
     if (transcription.length === 0) return 0;
     const last = transcription[transcription.length - 1];
-    return last.endTime;
+    return last.end_time;
   }
 
   private extractParticipants(transcription: TranscriptionSegment[]): string[] {

@@ -89,12 +89,9 @@ export const DisputeResolutionService = {
     }
 
     // Check for existing open dispute on this session
-    const existingDisputes = await DisputeModel.findByUserId(params.filedById);
-    const existingOpen = existingDisputes.find(
-      (d) => d.session_id === params.sessionId && !["resolved", "dismissed"].includes(d.status),
-    );
+    const existingOpen = await DisputeModel.findOpenBySessionId(params.sessionId);
     if (existingOpen) {
-      throw createError(ErrorCode.CONFLICT, 409);
+      throw createError(ErrorCode.DISPUTE_ALREADY_EXISTS, 409);
     }
 
     const dispute = await DisputeModel.create({
@@ -179,7 +176,7 @@ export const DisputeResolutionService = {
       ? dispute.respondent_id
       : dispute.filed_by_id;
 
-    SocketService.emitToUser(notifyUserId, "dispute:evidence_added", {
+    SocketService.emitToUser(notifyUserId!, "dispute:evidence_added", {
       disputeId: params.disputeId,
       evidenceId: evidence.id,
     });
@@ -313,7 +310,9 @@ export const DisputeResolutionService = {
       [partyIds],
     );
 
-    const userMap = new Map(users.map((u: any) => [u.id, `${u.first_name} ${u.last_name}`]));
+    const userMap = new Map<string, string>(
+      users.map((u: any): [string, string] => [u.id, `${u.first_name} ${u.last_name}`]),
+    );
 
     return {
       ...dispute,

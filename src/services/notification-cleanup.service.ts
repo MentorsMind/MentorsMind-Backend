@@ -1,5 +1,5 @@
 ﻿import { CronJob } from 'cron';
-import { Logger } from "../utils/logger.utils";
+import { Logger, logger } from "../utils/logger.utils";
 import config from '../config';
 import { NotificationService } from './notification.service';
 import pool from '../config/database';
@@ -49,7 +49,7 @@ export class NotificationCleanupService {
       const result = await pool.query(query, [days]);
       const deletedCount = result.rowCount || 0;
 
-      logger.info(`Notification cleanup completed: ${deletedCount} notifications deleted`);
+      logger.info({ deletedCount }, 'Notification cleanup completed');
 
       // Also cleanup expired notifications
       const expiredCount = await NotificationService.cleanupExpiredNotifications();

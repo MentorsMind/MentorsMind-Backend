@@ -1,4 +1,10 @@
-﻿import { Queue, Worker, Job } from 'bullmq';
+﻿import { exec } from 'child_process';
+import { promisify } from 'util';
+import { randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
+import { Queue, Worker, Job } from 'bullmq';
 import config from '../config';
 import { logger } from '../utils/logger.utils';
 import pool from '../config/database';
@@ -39,9 +45,17 @@ export const virusScanWorker = new Worker(
       const response = await s3.send(getCommand);
       const chunks: Uint8Array[] = [];
       
-      // @ts-ignore - response.Body is a readable stream
-      for await (const chunk of response.Body) {
-        chunks.push(chunk);
+      if (!response.Body) {
+        throw new Error('S3 GetObject response has no Body');
+      }
+      
+      if (typeof response.Body.transformToByteArray === 'function') {
+        const bytes = await response.Body.transformToByteArray();
+        chunks.push(bytes);
+      } else {
+        for await (const chunk of response.Body as AsyncIterable<Uint8Array>) {
+          chunks.push(chunk);
+        }
       }
       
       const fileBuffer = Buffer.concat(chunks);
@@ -127,17 +141,11 @@ virusScanWorker.on('failed', (job, err) => {
  * Scan a file buffer using ClamAV via clamdscan or clamscan
  */
 async function scanWithClamAV(fileBuffer: Buffer): Promise<'clean' | 'infected' | 'error'> {
-  const { exec } = require('child_process');
-  const { promisify } = require('util');
-  const execAsync = promisify(exec);
-  const fs = require('fs');
-  const path = require('path');
-  const os = require('os');
-  
-  try {
+      const execAsync = promisify(exec);
+        try {
     // Create a temporary file for scanning
     const tempDir = os.tmpdir();
-    const tempFilePath = path.join(tempDir, `scan_${Date.now()}_${Math.random().toString(36).substring(7)}`);
+    const tempFilePath = path.join(tempDir, `scan_${Date.now()}_${randomUUID()}`);
     
     fs.writeFileSync(tempFilePath, fileBuffer);
     

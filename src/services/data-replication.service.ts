@@ -144,6 +144,7 @@ class ReplicationLagMonitor extends EventEmitter {
 
     const checkInterval = regionConfig.failover.healthCheckIntervalMs;
     this.monitorInterval = setInterval(() => this.checkLag(), checkInterval);
+    this.monitorInterval.unref();
   }
 
   /**
@@ -485,6 +486,10 @@ class DataReplicationService extends EventEmitter {
   stopMonitoring(): void {
     this.executor.getLagMonitor().stopMonitoring();
   }
+
+  stop(): void {
+    this.stopMonitoring();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -506,9 +511,4 @@ export {
   ReplicationLagMonitor,
   ReplicationStrategyExecutor,
   ConflictResolver,
-};
-export type {
-  ReplicationEvent,
-  ReplicationStatus,
-  ReplicationConfig,
 };

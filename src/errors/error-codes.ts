@@ -34,6 +34,7 @@ export enum ErrorCode {
   AUTH_INVALID_RESET_TOKEN = 'AUTH_INVALID_RESET_TOKEN',
   AUTH_PASSWORD_MISMATCH = 'AUTH_PASSWORD_MISMATCH',
   AUTH_WEAK_PASSWORD = 'AUTH_WEAK_PASSWORD',
+  AUTH_PASSWORD_EXPIRED = 'AUTH_PASSWORD_EXPIRED',
 
   // ─── Authorization ──────────────────────────────────────────────────────────
   FORBIDDEN = 'FORBIDDEN',
@@ -63,6 +64,7 @@ export enum ErrorCode {
   BOOKING_SESSION_NOT_ENDED = 'BOOKING_SESSION_NOT_ENDED',
   BOOKING_ALREADY_CANCELLED = 'BOOKING_ALREADY_CANCELLED',
   BOOKING_RESCHEDULE_NOT_ALLOWED = 'BOOKING_RESCHEDULE_NOT_ALLOWED',
+  BOOKING_INVALID_TIME = 'BOOKING_INVALID_TIME',
   BOOKING_UPDATE_FAILED = 'BOOKING_UPDATE_FAILED',
   BOOKING_CONFIRM_FAILED = 'BOOKING_CONFIRM_FAILED',
   BOOKING_COMPLETION_FAILED = 'BOOKING_COMPLETION_FAILED',
@@ -105,6 +107,7 @@ export enum ErrorCode {
   DISPUTE_ESCROW_MISSING = 'DISPUTE_ESCROW_MISSING',
   DISPUTE_INVALID_STATUS_TRANSITION = 'DISPUTE_INVALID_STATUS_TRANSITION',
   DISPUTE_UPDATE_FAILED = 'DISPUTE_UPDATE_FAILED',
+  DISPUTE_ALREADY_EXISTS = 'DISPUTE_ALREADY_EXISTS',
 
   // ─── Users ──────────────────────────────────────────────────────────────────
   USER_NOT_FOUND = 'USER_NOT_FOUND',
@@ -384,6 +387,7 @@ export const ERROR_CATALOG = Object.fromEntries([
   entry(ErrorCode.AUTH_INVALID_RESET_TOKEN, 400, 'Invalid or expired reset token'),
   entry(ErrorCode.AUTH_PASSWORD_MISMATCH, 400, 'Passwords do not match'),
   entry(ErrorCode.AUTH_WEAK_PASSWORD, 400, 'Password is too weak'),
+  entry(ErrorCode.AUTH_PASSWORD_EXPIRED, 403, 'Your password has expired. Please reset it to continue.'),
 
   // ─── Authorization ──────────────────────────────────────────────────────────
   entry(ErrorCode.FORBIDDEN, 403, 'Access denied'),
@@ -413,6 +417,7 @@ export const ERROR_CATALOG = Object.fromEntries([
   entry(ErrorCode.BOOKING_SESSION_NOT_ENDED, 400, 'Cannot complete booking before session ends'),
   entry(ErrorCode.BOOKING_ALREADY_CANCELLED, 400, 'Cannot cancel booking in current status'),
   entry(ErrorCode.BOOKING_RESCHEDULE_NOT_ALLOWED, 400, 'Cannot reschedule booking in current status'),
+  entry(ErrorCode.BOOKING_INVALID_TIME, 400, 'New scheduled time must be at least 30 minutes in the future'),
   entry(ErrorCode.BOOKING_UPDATE_FAILED, 500, 'Failed to update booking'),
   entry(ErrorCode.BOOKING_CONFIRM_FAILED, 500, 'Failed to confirm booking'),
   entry(ErrorCode.BOOKING_COMPLETION_FAILED, 500, 'Failed to complete booking'),
@@ -455,6 +460,7 @@ export const ERROR_CATALOG = Object.fromEntries([
   entry(ErrorCode.DISPUTE_ESCROW_MISSING, 400, 'No escrow found for booking'),
   entry(ErrorCode.DISPUTE_INVALID_STATUS_TRANSITION, 409, 'Dispute cannot transition to the requested status'),
   entry(ErrorCode.DISPUTE_UPDATE_FAILED, 500, 'Failed to update dispute status'),
+  entry(ErrorCode.DISPUTE_ALREADY_EXISTS, 409, 'An open dispute already exists for this booking'),
 
   // ─── Users ──────────────────────────────────────────────────────────────────
   entry(ErrorCode.USER_NOT_FOUND, 404, 'User not found'),

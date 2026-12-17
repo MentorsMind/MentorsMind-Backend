@@ -18,6 +18,7 @@ import { Request } from "express";
 import { anonymizeIp } from "../utils/sanitization.utils";
 import { logger } from "../utils/logger.utils";
 import { TenantContext } from "../utils/tenant-context.utils";
+import { auditLogQueueRejectionsTotal } from "../config/metrics";
 
 // ── Hash configuration ──────────────────────────────────────────────────────
 
@@ -102,9 +103,19 @@ export interface LogAuditParams {
   userAgent?: string | null;
   metadata?: Record<string, any>;
   /**
-   * Owning tenant for this entry. Optional — when omitted, falls back to the
-   * current TenantContext (AsyncLocalStorage). Pass it explicitly for
-   * cross-context calls; leave unset for system jobs with no tenant.
+   * Owning tenant for this entry.
+   * 
+   * IMPORTANT: In multi-tenant deployments, this field must ALWAYS be set to
+   * a meaningful value. When omitted, the current TenantContext is checked.
+   * 
+   * For background jobs and system events without a tenant context:
+   *   - Pass tenantId = "system" (preferred)
+   *   - Pass tenantId = null only if this is a truly system-wide operation
+   *     (e.g., infrastructure maintenance, not business logic)
+   * 
+   * DO NOT rely on implicit NULL assignment. Explicitly pass tenantId to ensure
+   * compliance queries can find all related audit entries, preventing incomplete
+   * audit trails in multi-tenant deployments.
    */
   tenantId?: string | null;
 }
@@ -154,7 +165,7 @@ export const AuditLogService = {
    * Enqueue audit log entry to BullMQ for async processing
    * Tracks queue rejections (capacity, Redis unavailable, etc.)
    */
-  private static async enqueueToQueue(entry: AuditLogEntry): Promise<void> {
+  async enqueueToQueue(entry: AuditLogEntry): Promise<void> {
     // This assumes there's a BullMQ queue configured for audit logs
     // In practice, you would import the queue and call .add()
     try {
@@ -185,23 +196,46 @@ export const AuditLogService = {
    *   3. Inserts the entry with both previous_hash and record_hash populated
    *
    * This is the primary method for recording audit events.
+   * 
+   * SECURITY NOTE (Multi-Tenant Compliance):
+   * The tenant_id field MUST be explicitly set. When TenantContext is unavailable
+   * (background jobs, system events), callers MUST pass tenantId = "system" to 
+   * prevent silent NULL assignment. This ensures compliance queries correctly 
+   * retrieve all related audit entries.
    */
   async log(params: LogAuditParams): Promise<AuditLogEntry> {
     const createdAt = new Date();
     const createdAtIso = createdAt.toISOString();
 
     // Resolve the tenant: explicit param wins, otherwise fall back to the
-    // AsyncLocalStorage tenant context. Null for system/background jobs.
-    // Note: tenant_id is intentionally NOT part of the HMAC canonical form —
-    // adding it would invalidate the hash chain of pre-existing entries.
-    const tenantId = params.tenantId ?? TenantContext.getTenantId() ?? null;
+    // AsyncLocalStorage tenant context. For background/system operations,
+    // this ensures tenantId is explicitly set to prevent compliance issues.
+    let tenantId = params.tenantId;
+    
+    if (tenantId === undefined) {
+      // Fallback to TenantContext only if not explicitly set to null
+      tenantId = TenantContext.getTenantId() ?? null;
+    }
+    
+    // Log a warning if tenant_id is NULL for non-system operations
+    if (tenantId === null && params.userId) {
+      logger.warn(
+        'Audit log entry recorded with NULL tenant_id for a user operation. ' +
+        'This may result in incomplete audit trails in multi-tenant deployments. ' +
+        'Ensure callers pass tenantId explicitly or set TenantContext appropriately.',
+        { userId: params.userId, action: params.action }
+      );
+    }
 
     // Step 1: Fetch the most recent record's hash to link the chain.
-    // We use a transaction to ensure no concurrent insert races between
-    // fetching the previous hash and inserting the new record.
+    // We use SERIALIZABLE isolation to prevent concurrent inserts that read
+    // the same "last" hash before either commits. This ensures strict chain ordering.
     const client = await pool.connect();
     try {
-      await client.query("BEGIN");
+      // Use SERIALIZABLE isolation to prevent phantom reads of the last hash.
+      // This guarantees that if two transactions attempt to insert concurrently,
+      // one will see the other's committed record as the new "last".
+      await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
 
       // Lock the table briefly to prevent race conditions on hash chain
       const prevResult = await client.query<{ record_hash: string | null }>(
@@ -418,7 +452,10 @@ export const AuditLogService = {
    *
    * Checks:
    *   1. Each record's previous_hash matches the preceding record's record_hash
-   *   2. Each record's record_hash matches the recomputed HMAC over its fields
+   *   2. Each non-redacted record's record_hash matches the recomputed HMAC
+   *
+   * Redacted records retain their original record_hash and chain links, but
+   * their content HMAC cannot be recomputed after personal data is removed.
    *
    * Returns a list of any broken links (tampering evidence).
    */
@@ -448,6 +485,15 @@ export const AuditLogService = {
               `got ${current.previous_hash ?? "null"}`,
           );
         }
+      }
+
+      // The original HMAC remains as a commitment, but redacted fields are no
+      // longer available to recompute it. Chain continuity is still checked.
+      if (
+        current.record_hash &&
+        current.hash_algorithm === "hmac-sha256-redacted"
+      ) {
+        continue;
       }
 
       // Check 2: HMAC integrity — recompute the hash and compare

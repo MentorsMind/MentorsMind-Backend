@@ -26,7 +26,26 @@ const MFA_STEPUP_THRESHOLD = (() => {
   return n > 0 ? n : 0; // 0 = disabled
 })();
 const DEBOUNCE_MS = 2 * 60 * 1000; // 2 minutes between expensive per-request checks
+const DEBOUNCE_CLEANUP_INTERVAL = 10 * 60 * 1000; // Clean up every 10 minutes
+const DEBOUNCE_EXPIRY = 5 * 60 * 1000; // Remove entries older than 5 minutes
 const debounce = new Map<string, number>();
+
+// Periodic cleanup to prevent memory leak
+setInterval(() => {
+  const now = Date.now();
+  const threshold = now - DEBOUNCE_EXPIRY;
+  for (const [key, timestamp] of debounce.entries()) {
+    if (timestamp < threshold) {
+      debounce.delete(key);
+    }
+  }
+  if (debounce.size > 0) {
+    logger.debug('Session security debounce cleanup', { 
+      entriesRemoved: debounce.size,
+      remainingEntries: debounce.size 
+    });
+  }
+}, DEBOUNCE_CLEANUP_INTERVAL);
 
 export interface SessionSecurityContext {
   sessionId?: string;
@@ -46,13 +65,31 @@ declare global {
   }
 }
 
+/**
+ * Extract refresh token from secure sources only.
+ * 
+ * Security: Refresh tokens MUST come from HttpOnly cookies to prevent XSS exfiltration.
+ * Accepting refresh tokens from arbitrary headers (x-refresh-token, Authorization: Refresh)
+ * negates the security benefits of HttpOnly cookie storage.
+ * 
+ * Priority order:
+ * 1. Signed (encrypted) cookies (most secure)
+ * 2. Regular HttpOnly cookies (secure fallback)
+ * 3. None (headers and Authorization are explicitly rejected)
+ */
 function getRefreshToken(req: Request): string | null {
-  const header = (req.headers['x-refresh-token'] as string) || '';
-  if (header) return header;
-  if (req.cookies?.[REFRESH_TOKEN_COOKIE]) return String(req.cookies[REFRESH_TOKEN_COOKIE]);
-  if (req.signedCookies?.[REFRESH_TOKEN_COOKIE]) return String(req.signedCookies[REFRESH_TOKEN_COOKIE]);
-  const auth = (req.headers.authorization as string) || '';
-  if (auth.startsWith('Refresh ')) return auth.slice(8).trim();
+  // Signed cookies take priority (they're encrypted by cookie middleware)
+  if (req.signedCookies?.[REFRESH_TOKEN_COOKIE]) {
+    return String(req.signedCookies[REFRESH_TOKEN_COOKIE]);
+  }
+  
+  // Fallback to regular HttpOnly cookies
+  if (req.cookies?.[REFRESH_TOKEN_COOKIE]) {
+    return String(req.cookies[REFRESH_TOKEN_COOKIE]);
+  }
+  
+  // Explicitly reject arbitrary headers to prevent XSS exfiltration
+  // If clients need refresh tokens, they should send them via HttpOnly cookies
   return null;
 }
 
@@ -81,7 +118,7 @@ export const sessionSecurityMiddleware = async (
 
     if (tokenHash) {
       // Cheap touch first
-      await SessionManagerService.touchSession(refreshToken);
+      await SessionManagerService.touchSession(refreshToken!);
 
       // Debounce the expensive fingerprint/geo re-check
       const debKey = `sesssec|${tokenHash.slice(0, 32)}`;
@@ -163,7 +200,7 @@ function AuditLogWrapper(req: Request, action: string, resourceId: string, metad
   import('../services/auditLog.service')
     .then(({ AuditLogService }) =>
       AuditLogService.log({
-        userId: (req as AuthenticatedRequest).user?.userId || undefined,
+        userId: (req as AuthenticatedRequest).user?.userId || null,
         action,
         resourceType: 'user_session',
         resourceId,

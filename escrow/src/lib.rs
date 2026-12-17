@@ -2,7 +2,22 @@
 #[cfg(test)]
 mod test;
 
-use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, token, Address, Env, Symbol, Vec, IntoVal, BytesN};
+use soroban_sdk::{contract, contracterror, contractimpl, contracttype, symbol_short, token, Address, Env, Symbol, Vec, IntoVal, BytesN};
+
+// ---------------------------------------------------------------------------
+// Error enum
+// ---------------------------------------------------------------------------
+
+/// Typed contract errors. These replace panicking `.unwrap()` calls on
+/// `Vec::get` lookups so that an out-of-bounds milestone index surfaces as a
+/// recoverable contract error instead of trapping the WASM VM.
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum Error {
+    /// A supplied milestone index was outside the bounds of the milestone vectors.
+    InvalidMilestoneIndex = 1,
+}
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1129,10 +1144,13 @@ impl EscrowContract {
 
         let end = (start + page_size).min(mentor_escrows.len());
         for i in start..end {
-            let id = mentor_escrows.get(i).unwrap();
-            let key = (symbol_short!("ESCROW"), id);
-            if let Some(escrow) = env.storage().persistent().get::<_, Escrow>(&key) {
-                result.push_back(escrow);
+            // `i < end <= mentor_escrows.len()`, so a missing entry is not
+            // expected; skip defensively instead of unwrapping.
+            if let Some(id) = mentor_escrows.get(i) {
+                let key = (symbol_short!("ESCROW"), id);
+                if let Some(escrow) = env.storage().persistent().get::<_, Escrow>(&key) {
+                    result.push_back(escrow);
+                }
             }
         }
         result
@@ -1151,10 +1169,13 @@ impl EscrowContract {
 
         let end = (start + page_size).min(learner_escrows.len());
         for i in start..end {
-            let id = learner_escrows.get(i).unwrap();
-            let key = (symbol_short!("ESCROW"), id);
-            if let Some(escrow) = env.storage().persistent().get::<_, Escrow>(&key) {
-                result.push_back(escrow);
+            // `i < end <= learner_escrows.len()`, so a missing entry is not
+            // expected; skip defensively instead of unwrapping.
+            if let Some(id) = learner_escrows.get(i) {
+                let key = (symbol_short!("ESCROW"), id);
+                if let Some(escrow) = env.storage().persistent().get::<_, Escrow>(&key) {
+                    result.push_back(escrow);
+                }
             }
         }
         result
@@ -1210,6 +1231,7 @@ impl EscrowContract {
             .persistent()
             .extend_ttl(&review_key, ESCROW_TTL_THRESHOLD, ESCROW_TTL_BUMP);
 
+        env.events().publish(
             (Symbol::new(&env, "Escrow"), Symbol::new(&env, "ReviewSubmitted"), escrow_id),
             ReviewSubmittedEventData {
                 caller,
@@ -1222,8 +1244,6 @@ impl EscrowContract {
     // -----------------------------------------------------------------------
     // Internal helpers
     // -----------------------------------------------------------------------
-        env.events().publish((symbol_short!("Escrow"), symbol_short!("review"), escrow_id), reason);
-    }
 
     pub fn create_escrow_usd(env: Env, mentor: Address, learner: Address, usd_amount: i128, token_address: Address, total_sessions: u32) -> u64 {
         let oracle: Address = env.storage().persistent().get(&ORACLE_ID).expect("oracle not set");
@@ -1490,7 +1510,9 @@ mod test {
         testutils::{Address as _, Ledger, Events},
         token::{Client as TokenClient, StellarAssetClient},
         Address, Env, Vec, IntoVal, Symbol,
-            // -----------------------------------------------------------------------
+    };
+
+    // -----------------------------------------------------------------------
     // Dynamic fee tests
     // -----------------------------------------------------------------------
 
@@ -1523,7 +1545,6 @@ mod test {
         let fee = EscrowContract::_calculate_fee_from_price(0);
         assert_eq!(fee, 500);
     }
-    };
 
     // -----------------------------------------------------------------------
     // Helpers
@@ -2402,10 +2423,16 @@ mod test {
         }
         
         if milestone_index as usize >= milestone_escrow.milestones.len() {
-            panic!("Invalid milestone index");
+            soroban_sdk::panic_with_error!(&env, Error::InvalidMilestoneIndex);
         }
         
-        let current_status = milestone_escrow.milestone_statuses.get(milestone_index as usize).unwrap();
+        let current_status = match milestone_escrow
+            .milestone_statuses
+            .get(milestone_index as usize)
+        {
+            Some(status) => status,
+            None => env.panic_with_error(Error::InvalidMilestoneIndex),
+        };
         if *current_status != MilestoneStatus::Pending {
             panic!("Milestone not pending");
         }
@@ -2473,10 +2500,16 @@ mod test {
         }
         
         if milestone_index as usize >= milestone_escrow.milestones.len() {
-            panic!("Invalid milestone index");
+            soroban_sdk::panic_with_error!(&env, Error::InvalidMilestoneIndex);
         }
         
-        let current_status = milestone_escrow.milestone_statuses.get(milestone_index as usize).unwrap();
+        let current_status = match milestone_escrow
+            .milestone_statuses
+            .get(milestone_index as usize)
+        {
+            Some(status) => status,
+            None => env.panic_with_error(Error::InvalidMilestoneIndex),
+        };
         if *current_status != MilestoneStatus::Pending {
             panic!("Milestone not pending");
         }
@@ -2511,6 +2544,72 @@ mod test {
             .persistent()
             .extend_ttl(&MILESTONE_ESCROW_COUNT, ESCROW_TTL_THRESHOLD, ESCROW_TTL_BUMP);
         env.storage().persistent().get(&MILESTONE_ESCROW_COUNT).unwrap_or(0)
+    }
+
+    // -----------------------------------------------------------------------
+    // Milestone out-of-bounds index handling (issue #1585)
+    // -----------------------------------------------------------------------
+
+    /// Seed a `MilestoneEscrow` directly into storage so the milestone
+    /// entrypoints can be exercised without going through token transfers.
+    fn seed_milestone_escrow(env: &Env, id: u64, count: u32) -> (Address, Address) {
+        let mentor = Address::generate(env);
+        let learner = Address::generate(env);
+
+        let mut milestones: Vec<MilestoneSpec> = Vec::new(env);
+        let mut statuses: Vec<MilestoneStatus> = Vec::new(env);
+        for i in 0..count {
+            milestones.push_back(MilestoneSpec {
+                description_hash: BytesN::from_array(env, &[i as u8; 32]),
+                amount: 100,
+            });
+            statuses.push_back(MilestoneStatus::Pending);
+        }
+
+        let escrow = MilestoneEscrow {
+            id,
+            mentor: mentor.clone(),
+            learner: learner.clone(),
+            total_amount: 100 * (count as i128),
+            milestones,
+            milestone_statuses: statuses,
+            status: EscrowStatus::Active,
+            created_at: env.ledger().timestamp(),
+            token_address: Address::generate(env),
+            platform_fee: 0,
+            net_amount: 0,
+        };
+        env.storage()
+            .persistent()
+            .set(&(symbol_short!("MESCROW"), id), &escrow);
+
+        (mentor, learner)
+    }
+
+    #[test]
+    fn test_complete_milestone_rejects_out_of_bounds_index() {
+        let env = Env::default();
+        env.mock_all_auths();
+        seed_milestone_escrow(&env, 1, 2);
+
+        // Only indices 0 and 1 exist; 5 must be rejected with a typed error
+        // rather than an unchecked `Vec::get(..).unwrap()` panic.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            complete_milestone(env.clone(), 1, 5);
+        }));
+        assert!(result.is_err(), "out-of-bounds milestone index must be rejected");
+    }
+
+    #[test]
+    fn test_dispute_milestone_rejects_out_of_bounds_index() {
+        let env = Env::default();
+        env.mock_all_auths();
+        seed_milestone_escrow(&env, 2, 2);
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            dispute_milestone(env.clone(), 2, 5, symbol_short!("test"));
+        }));
+        assert!(result.is_err(), "out-of-bounds milestone index must be rejected");
     }
 }
 /// Cache of accrued yield per escrow to avoid repeated get_value calls.

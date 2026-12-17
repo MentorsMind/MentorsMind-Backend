@@ -13,18 +13,12 @@ import { taxReportingQueue } from "../queues/tax-reporting.queue";
 import { VerificationService } from "../services/verification.service";
 import { BackgroundCheckService } from "../services/background-check.service";
 import { EnrollmentService } from "../services/enrollment.service";
-import { WalletReconciliationService } from "../services/wallet-reconciliation.service";
 import { accountDeletionJob } from "../jobs/accountDeletion.job";
 import databaseMaintenanceJob from "../jobs/database-maintenance.job";
 import staleDataCleanupJob from "../jobs/stale-data-cleanup.job";
 import deprecationMaintenanceJob from "../jobs/deprecation-maintenance.job";
-import { runLeaderboardPrecompute } from "../jobs/leaderboardPrecompute.job";
-import { runStreakTracking } from "../jobs/streakTracking.job";
+import { DisputeService } from "../services/disputes.service";
 import { logger } from "../utils/logger.utils";
-import config from "../config";
-import { AuditLogModel } from "../models/audit-log.model";
-import { PaymentModel } from "../models/payment.model";
-import SessionModel from "../models/session.model";
 import { Queue, JobsOptions } from "bullmq";
 
 let backgroundCheckPollingTimer: NodeJS.Timeout | null = null;
@@ -89,6 +83,40 @@ export async function startScheduler(): Promise<void> {
     },
   );
 
+  // Analytics materialized view refresh — every 15 minutes (issue #1597).
+  // Folded in from the removed src/bootstrap-analytics.ts module.
+  await addRepeatableJobIfNotExists(
+    analyticsRefreshQueue,
+    "analytics-refresh-views-scheduled",
+    { jobType: "analytics-refresh-views" },
+    {
+      repeat: { pattern: "*/15 * * * *" },
+      jobId: "analytics-refresh-views-recurring",
+    },
+  );
+
+  // Prediction model training — daily at 02:00 UTC (issue #1597).
+  await addRepeatableJobIfNotExists(
+    analyticsRefreshQueue,
+    "analytics-train-models-scheduled",
+    { jobType: "analytics-train-models" },
+    {
+      repeat: { pattern: "0 2 * * *" },
+      jobId: "analytics-train-models-recurring",
+    },
+  );
+
+  // Analytics insight generation — daily at 04:00 UTC (issue #1597).
+  await addRepeatableJobIfNotExists(
+    insightGenerationQueue,
+    "analytics-generate-insights-scheduled",
+    { jobType: "analytics-generate-insights" },
+    {
+      repeat: { pattern: "0 4 * * *" },
+      jobId: "analytics-generate-insights-recurring",
+    },
+  );
+
   // Weekly earnings report — every Monday at 08:00 UTC
   await addRepeatableJobIfNotExists(
     reportQueue,
@@ -134,6 +162,50 @@ export async function startScheduler(): Promise<void> {
     {
       repeat: { pattern: "0 2 * * *" },
       jobId: "notification-cleanup-recurring",
+    },
+  );
+
+  // Push token cleanup — daily at 02:15 UTC (remove stale/invalid push tokens)
+  await addRepeatableJobIfNotExists(
+    pushTokenCleanupQueue,
+    "push-token-cleanup-scheduled",
+    { jobType: "push-token-cleanup" },
+    {
+      repeat: { pattern: "15 2 * * *" },
+      jobId: "push-token-cleanup-recurring",
+    },
+  );
+
+  // Onboarding nudges — daily at 09:00 UTC (nudge users who stalled in onboarding)
+  await addRepeatableJobIfNotExists(
+    onboardingNudgeQueue,
+    "onboarding-nudge-scheduled",
+    { jobType: "onboarding-nudge" },
+    {
+      repeat: { pattern: "0 9 * * *" },
+      jobId: "onboarding-nudge-recurring",
+    },
+  );
+
+  // Yearly tax reporting — 1st of January at 05:00 UTC
+  await addRepeatableJobIfNotExists(
+    taxReportingQueue,
+    "tax-reporting-scheduled",
+    { jobType: "yearly-tax-reporting" },
+    {
+      repeat: { pattern: "0 5 1 1 *" },
+      jobId: "tax-reporting-recurring",
+    },
+  );
+
+  // Quality score recalculation — every 30 minutes
+  await addRepeatableJobIfNotExists(
+    qualityScoreQueue,
+    "quality-score-scheduled",
+    { jobType: "quality-score-recalc" },
+    {
+      repeat: { pattern: "*/30 * * * *" },
+      jobId: "quality-score-recurring",
     },
   );
 
@@ -261,8 +333,20 @@ export async function startScheduler(): Promise<void> {
     },
   );
 
+  // Dispute auto-escalation — daily at 00:00 UTC. Automatically transitions
+  // open disputes older than 7 days to investigating status.
+  await addRepeatableJobIfNotExists(
+    maintenanceQueue,
+    "dispute-escalation-scheduled",
+    { jobType: "dispute-escalation" },
+    {
+      repeat: { pattern: "0 0 * * *" }, // cron: daily 00:00 UTC
+      jobId: "dispute-escalation-recurring",
+    },
+  );
+
   logger.info(
-    "Job scheduler started — weekly earnings, session reminders, escrow check, notification cleanup, daily maintenance, verification retry, audit log archival, key rotation, insight generation, leaderboard pre-computation, and streak tracking registered",
+    "Job scheduler started — weekly earnings, session reminders, escrow check, notification cleanup, push token cleanup, onboarding nudges, tax reporting, quality score, daily maintenance, verification retry, audit log archival, key rotation, insight generation, leaderboard pre-computation, and streak tracking registered",
   );
 
   if (!backgroundCheckPollingTimer) {
@@ -338,6 +422,15 @@ export async function runMaintenanceTasks(): Promise<void> {
     }
   } catch (error) {
     logger.error("Maintenance: error cleaning up expired exports", { error });
+  }
+
+  try {
+    const escalated = await DisputeService.escalateOldDisputes();
+    if (escalated > 0) {
+      logger.info("Maintenance: old disputes escalated", { count: escalated });
+    }
+  } catch (error) {
+    logger.error("Maintenance: error escalating old disputes", { error });
   }
 
   try {

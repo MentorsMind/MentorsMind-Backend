@@ -157,7 +157,7 @@ async function logSyncError(
 }
 
 export const vestingSyncWorker = new Worker<VestingSyncJobData>(
-  'vesting-sync-queue',
+  QUEUE_NAMES.VESTING_SYNC,
   processVestingSync,
   {
     connection: redisConnection,

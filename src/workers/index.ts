@@ -2,6 +2,7 @@
  * Workers index — import once in server.ts to activate all background workers.
  */
 import { QUEUE_NAMES } from '../config/queue';
+import * as Sentry from '@sentry/node';
 import type { Worker } from 'bullmq';
 import { logger } from '../utils/logger.utils';
 
@@ -26,6 +27,15 @@ import { insightGenerationWorker } from './insight-generation.worker';
 import { incidentHandlerWorker } from './incident-handler.worker';
 import { onboardingNudgeWorker } from './onboardingNudge.worker';
 import { taxReportingWorker } from './tax-reporting.worker';
+import { authAttemptWorker } from './auth-attempt.worker';
+import { accountDeletionWorker } from './accountDeletion.worker';
+import { analyticsPipelineWorker } from './analytics-pipeline.worker';
+import { dynamicWorker } from './dynamic-worker';
+import { parallelEtlWorker } from './parallel-etl.worker';
+import { reputationSyncWorker } from './reputation-sync.worker';
+import { scalingOptimizerWorker } from './scaling-optimizer.worker';
+import { securityAnalysisWorker } from './security-analysis.worker';
+import { vestingSyncWorker } from './vesting-sync.worker';
 import {
     startScheduler,
     stopScheduler,
@@ -34,6 +44,10 @@ import {
     startRetentionEnforcementWorker,
     stopRetentionEnforcementWorker,
 } from './retention-enforcement.worker';
+import {
+    startOutboxWorker,
+    stopOutboxWorker,
+} from './outbox.worker';
 
 function registerWorkerLifecycleLogging(worker: Worker): Worker {
     let jobsCompleted = 0;
@@ -68,12 +82,29 @@ function registerWorkerLifecycleLogging(worker: Worker): Worker {
         }, 'Worker error');
     });
 
+    worker.on('failed', (job, err) => {
+        const jobContext = {
+            queueName: worker.name,
+            jobId: job?.id,
+            jobName: job?.name,
+            attemptsMade: job?.attemptsMade,
+        };
+
+        logger.error({
+            ...jobContext,
+            error: err.message,
+        }, 'Job failed after all retries', err);
+        Sentry.captureException(err, { extra: jobContext });
+    });
+
     return worker;
 }
 
 // Startup assertion: verify all queue names used by workers exist in QUEUE_NAMES
 const REQUIRED_QUEUE_NAMES = [
     'EMAIL',
+    'ACCOUNT_DELETION',
+    'WEBHOOK_DELIVERY',
     'PAYMENT_POLL',
     'ESCROW_RELEASE',
     'REPORT',
@@ -86,6 +117,7 @@ const REQUIRED_QUEUE_NAMES = [
     'MAINTENANCE',
     'TRANSCRIPTION',
     'DOMAIN_EVENTS',
+    'QUALITY_SCORE',
     'RECORDING_CLEANUP',
     'ANALYTICS_REFRESH',
     'INSIGHT_GENERATION',
@@ -93,6 +125,16 @@ const REQUIRED_QUEUE_NAMES = [
     'ONBOARDING_NUDGE',
     'TAX_REPORTING',
     'REPUTATION_SYNC',
+    'VESTING_SYNC',
+    'AUTH_ATTEMPT',
+    'RETENTION_ENFORCEMENT',
+    'ACCOUNT_DELETION',
+    'ANALYTICS_PIPELINE',
+    'DYNAMIC',
+    'PARALLEL_ETL',
+    'SCALING_OPTIMIZER',
+    'SECURITY_ANALYSIS',
+    'VESTING_SYNC',
 ] as const;
 
 for (const queueKey of REQUIRED_QUEUE_NAMES) {
@@ -107,7 +149,7 @@ logger.info('[Workers] Queue name validation passed', {
     validatedQueues: REQUIRED_QUEUE_NAMES.length,
 });
 
-[
+export const ALL_WORKERS: Worker[] = [
     emailWorker,
     paymentWorker,
     escrowReleaseWorker,
@@ -129,7 +171,10 @@ logger.info('[Workers] Queue name validation passed', {
     incidentHandlerWorker,
     onboardingNudgeWorker,
     taxReportingWorker,
-].forEach(registerWorkerLifecycleLogging);
+    authAttemptWorker,
+];
+
+ALL_WORKERS.forEach(registerWorkerLifecycleLogging);
 
 export {
     emailWorker,
@@ -151,10 +196,21 @@ export {
     qualityScoreWorker,
     startRetentionEnforcementWorker,
     stopRetentionEnforcementWorker,
+    startOutboxWorker,
+    stopOutboxWorker,
     recordingCleanupWorker,
     analyticsRefreshWorker,
     insightGenerationWorker,
     incidentHandlerWorker,
     onboardingNudgeWorker,
     taxReportingWorker,
+    authAttemptWorker,
+    accountDeletionWorker,
+    analyticsPipelineWorker,
+    dynamicWorker,
+    parallelEtlWorker,
+    reputationSyncWorker,
+    scalingOptimizerWorker,
+    securityAnalysisWorker,
+    vestingSyncWorker,
 };

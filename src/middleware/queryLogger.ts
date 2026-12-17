@@ -19,7 +19,7 @@
 
 import * as crypto from "crypto";
 import pool from "../config/database";
-import { Logger } from "../utils/logger.utils";
+import { Logger, logger } from "../utils/logger.utils";
 import { dbQueryDurationMs, dbQueryDurationHistogram } from "../config/metrics";
 import QueryMonitorService from "../services/query-monitor.service";
 
@@ -286,7 +286,9 @@ export async function trackAndLogQuery(
         try {
           const planJson = await captureExplainPlan(sql, params);
           await persistSlowQuery(normalised, qHash, durationMs, planJson);
-        } catch (_) {}
+        } catch (err) {
+          logger.warn('Failed to persist slow query plan', { error: err instanceof Error ? err.message : err });
+        }
       });
     }
 

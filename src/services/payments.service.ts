@@ -33,6 +33,11 @@ import { PaginationUtil } from "../utils/pagination.utils";
 import { LoyaltyService } from "./loyalty.service";
 import { DatabaseService } from "./database.service";
 import { emitPaymentConfirmed } from "./outbox.service";
+import {
+  getCurrencyDecimals,
+  toMinorUnits,
+  fromMinorUnits,
+} from "../utils/currency";
 
 export type PaymentStatus =
   | "pending"
@@ -114,7 +119,12 @@ export const PaymentsService = {
     // Loyalty tier reduces the effective platform fee (issue #680)
     const discountBps = await LoyaltyService.getDiscountBps(userId);
     const effectiveFeePct = PLATFORM_FEE_PCT * (1 - discountBps / 10000);
-    const platformFee = (parseFloat(amount) * effectiveFeePct).toFixed(7);
+    const decimals = getCurrencyDecimals(currency);
+    const platformFee = fromMinorUnits(
+      Math.round(toMinorUnits(amount, currency) * effectiveFeePct),
+      currency,
+    );
+    void decimals;
 
     // Resolve asset metadata
     const assetDef = SUPPORTED_ASSETS[currency.toUpperCase()];
@@ -124,13 +134,18 @@ export const PaymentsService = {
     const assetIssuer = assetDef.issuer ?? null;
     const assetType = assetDef.code === "XLM" ? "native" : "credit_alphanum4";
 
-    // Validate quote if provided (enforces 2% rate-drift guard)
+    // Validate quote if provided (enforces 2% rate-drift guard AND 30s expiry)
     let quotedRate: string | null = null;
     let isPathPayment = false;
     if (quoteId) {
       const quote = await AssetExchangeService.validateQuote(quoteId);
       quotedRate = quote.rate;
       isPathPayment = quote.pathPaymentRequired;
+
+      // Enforce 30-second quote expiry
+      if (Date.now() > new Date(quote.expiresAt).getTime()) {
+        throw createError(ErrorCode.PAYMENT_QUOTE_EXPIRED, 400);
+      }
     }
 
     const { rows } = await pool.query<PaymentRecord>(
@@ -205,6 +220,90 @@ export const PaymentsService = {
     };
   },
 
+  /**
+   * Idempotent status transition for Stellar monitor retries / duplicate
+   * webhook delivery (issue #1285).
+   *
+   * Uses `SELECT ... FOR UPDATE` inside a transaction so concurrent retries
+   * serialize on the payment row:
+   * - terminal (`completed`/`failed`) rows are never overwritten; same hash
+   *   returns the existing record, different hash throws CONFLICT.
+   * - non-terminal rows with an existing hash different from the incoming
+   *   hash throw CONFLICT (prevents two hashes landing on one payment).
+   */
+  async updatePaymentStatus(
+    paymentId: string,
+    stellarTxHash: string,
+    status: PaymentStatus = "completed",
+  ): Promise<PaymentRecord> {
+    if (!stellarTxHash || typeof stellarTxHash !== "string") {
+      throw createError(ErrorCode.PAYMENT_INVALID_TX_HASH, 400);
+    }
+
+    return DatabaseService.withTransaction(async (client) => {
+      const { rows } = await client.query<PaymentRecord>(
+        `SELECT * FROM transactions WHERE id = $1 FOR UPDATE`,
+        [paymentId],
+      );
+      const existing = rows[0];
+      if (!existing) throw createError(ErrorCode.PAYMENT_NOT_FOUND, 404);
+
+      // Terminal states are immutable: same hash = idempotent replay,
+      // different hash = conflicting retry.
+      if (existing.status === "completed" || existing.status === "failed") {
+        if (
+          existing.stellar_tx_hash &&
+          existing.stellar_tx_hash !== stellarTxHash
+        ) {
+          throw createError(ErrorCode.CONFLICT, 409, {
+            paymentId,
+            existingHash: existing.stellar_tx_hash,
+          });
+        }
+        return existing;
+      }
+
+      // Non-terminal row already bound to a different hash.
+      if (
+        existing.stellar_tx_hash &&
+        existing.stellar_tx_hash !== stellarTxHash
+      ) {
+        throw createError(ErrorCode.CONFLICT, 409, {
+          paymentId,
+          existingHash: existing.stellar_tx_hash,
+        });
+      }
+
+      // Same hash + same status replay.
+      if (
+        existing.stellar_tx_hash === stellarTxHash &&
+        existing.status === status
+      ) {
+        return existing;
+      }
+
+      const { rows: updatedRows } = await client.query<PaymentRecord>(
+        `UPDATE transactions
+         SET status = $2,
+             stellar_tx_hash = $3,
+             external_reference = COALESCE(external_reference, $3),
+             completed_at = CASE WHEN $2 = 'completed' THEN NOW() ELSE completed_at END,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [paymentId, status, stellarTxHash],
+      );
+
+      if (!updatedRows[0])
+        throw createError(ErrorCode.PAYMENT_CONFIRM_FAILED, 500);
+      logger.info("Payment status updated (idempotent)", {
+        paymentId,
+        status,
+      });
+      return updatedRows[0];
+    });
+  },
+
   async confirmPayment(
     paymentId: string,
     userId: string,
@@ -272,10 +371,9 @@ export const PaymentsService = {
       if (op.type !== "payment") return false;
       
       // Amount matching with precision tolerance for floating point issues
-      const opAmount = parseFloat(op.amount);
-      const paymentAmount = parseFloat(payment.amount);
-      const tolerance = 0.0000001; // 1e-7 XLM (0.1 stroops)
-      if (Math.abs(opAmount - paymentAmount) > tolerance) return false;
+      const opMinor = toMinorUnits(op.amount, payment.currency);
+      const paymentMinor = toMinorUnits(payment.amount, payment.currency);
+      if (Math.abs(opMinor - paymentMinor) > 1) return false;
 
       // Check destination address (more secure validation)
       const validDestinations: string[] = [];
@@ -439,21 +537,14 @@ export const PaymentsService = {
 
     const where = conditions.join(" AND ");
 
-    // Count query uses the same filters (without limit)
-    const countParams = [...params];
-
     // Add limit as a proper parameter
     params.push(limit + 1);
     const limitPlaceholder = `$${idx++}`;
 
-    const [{ rows }, { rows: countRows }] = await Promise.all([
+    const [{ rows }] = await Promise.all([
       pool.query<PaymentRecord>(
-        `SELECT * FROM transactions t WHERE ${where} ORDER BY t.created_at DESC, t.id DESC LIMIT ${limitPlaceholder}`,
+        `SELECT t.*, COUNT(*) OVER() AS total_count FROM transactions t WHERE ${where} ORDER BY t.created_at DESC, t.id DESC LIMIT ${limitPlaceholder}`,
         params,
-      ),
-      pool.query(
-        `SELECT COUNT(*) FROM transactions t WHERE ${where}`,
-        countParams,
       ),
     ]);
 
@@ -472,7 +563,10 @@ export const PaymentsService = {
       payments: data,
       next_cursor,
       has_more,
-      total: parseInt(countRows[0].count, 10),
+      total: parseInt(
+        (rows[0] as unknown as { total_count?: string })?.total_count ?? "0",
+        10,
+      ),
     };
   },
 
@@ -602,11 +696,11 @@ export const PaymentsService = {
        WHERE status IN ('pending', 'processing')
        ORDER BY
          CASE
-           WHEN to_address = $2 THEN 0
+           WHEN to_address = $1 THEN 0
            ELSE 1
          END
        LIMIT 1`,
-      [payload.transaction_hash, payload.to ?? null],
+      [payload.to ?? null],
     );
 
     if (!rows[0]) {
@@ -631,7 +725,11 @@ export const PaymentsService = {
     const operations = await stellarService.getTransactionOperations(payload.transaction_hash);
     const matchingPaymentOp = operations.find((op) => {
       if (op.type !== "payment") return false;
-      if (op.amount !== payment.amount) return false;
+      if (
+        toMinorUnits(op.amount, payment.currency) !==
+        toMinorUnits(payment.amount, payment.currency)
+      )
+        return false;
 
       // Check destination
       const validDestinations: string[] = [];
@@ -659,18 +757,42 @@ export const PaymentsService = {
     }
 
     // 5. Update payment and booking
-    const { rows: updatedRows } = await pool.query<PaymentRecord>(
-      `UPDATE transactions
-       SET status = 'completed',
-           payment_rail = 'stellar',
-           external_reference = $2,
-           stellar_tx_hash = $2,
-           completed_at = NOW(),
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING *`,
-      [payment.id, payload.transaction_hash],
-    );
+    // The status guard makes the transition atomic: of two concurrent deliveries
+    // for the same payment only one matches the row. A UNIQUE violation on
+    // stellar_tx_hash (another payment already owns this hash) is the last line
+    // of defence and is treated as an already-processed duplicate.
+    let updatedRows: PaymentRecord[];
+    try {
+      ({ rows: updatedRows } = await pool.query<PaymentRecord>(
+        `UPDATE transactions
+         SET status = 'completed',
+             payment_rail = 'stellar',
+             external_reference = $2,
+             stellar_tx_hash = $2,
+             completed_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $1
+           AND status IN ('pending', 'processing')
+         RETURNING *`,
+        [payment.id, payload.transaction_hash],
+      ));
+    } catch (err: any) {
+      if (err?.code === "23505") {
+        logger.info("Webhook: duplicate transaction hash rejected by UNIQUE constraint", {
+          txHash: payload.transaction_hash,
+        });
+        return { processed: false, message: "Transaction hash already processed" };
+      }
+      throw err;
+    }
+
+    if (updatedRows.length === 0) {
+      logger.info("Webhook: payment already completed by a concurrent delivery", {
+        paymentId: payment.id,
+        txHash: payload.transaction_hash,
+      });
+      return { processed: false, message: "Transaction hash already processed" };
+    }
 
     if (payment.booking_id) {
       await pool.query(

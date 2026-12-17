@@ -1,4 +1,5 @@
 import { BookingModel, BookingRecord } from "../models/booking.model";
+import { SessionModel } from "../models/session.model";
 import { CacheService } from "./cache.service";
 import { CacheKeys, CacheTTL } from "../utils/cache-key.utils";
 import { logger } from "../utils/logger.utils";
@@ -7,6 +8,8 @@ import { ErrorCode } from "../errors/error-codes";
 import {
   calculateEndTime,
   calculateRefundEligibility,
+  waitForAdvisoryLock,
+  withAdvisoryLock,
 } from "../utils/booking-conflicts.utils";
 import { SocketService } from "./socket.service";
 import { db } from "../config/database";
@@ -34,6 +37,22 @@ import {
   BOOKING_AGGREGATE_TYPE,
   BookingProjectionEventType,
 } from "../events/booking.reducer";
+import {
+  formatCurrencyAmount,
+  getCurrencyPrecision,
+  toMinorUnits,
+  fromMinorUnits,
+} from "../utils/currency";
+
+/**
+ * Maximum acceptable age for exchange rates when computing USD equivalents.
+ * Set to 5 minutes (300 seconds), matching the Soroban oracle contract STALE_SECS.
+ * If an oracle or cached rate is older than this (e.g. from an extended network
+ * outage or stale fallback), computing usdEquivalent is skipped to prevent storing
+ * inaccurate or misleading booking costs.
+ */
+export const MAX_USD_EQUIVALENT_RATE_STALENESS_MS = 5 * 60 * 1000; // 5 minutes
+export const MAX_RATE_STALENESS_MS = MAX_USD_EQUIVALENT_RATE_STALENESS_MS;
 
 /** Dual-write helper — never fails the primary booking mutation. */
 async function publishBookingDomainEvent(
@@ -121,6 +140,15 @@ let bookingsServiceInitialized = false;
 
 export const BookingsService = {
   /**
+   * Marks the session linked to a no-show booking as `no_show`.
+   * No-op when the booking has no linked session.
+   */
+  async markLinkedSessionNoShow(sessionId?: string | null): Promise<void> {
+    if (!sessionId) return;
+    await SessionModel.updateStatus(sessionId, "no_show");
+  },
+
+  /**
    * Initialize bookings service (starts background monitoring only).
    * Table schema is managed by migrations, not runtime DDL.
    * Idempotent — safe to call multiple times.
@@ -146,24 +174,8 @@ export const BookingsService = {
         dateHour.setMinutes(0, 0, 0);
         const lockKey = `${data.mentorId}:${dateHour.toISOString()}`;
 
-        // Attempt to acquire advisory lock for up to 5 seconds
-        let acquired = false;
-        const startTime = Date.now();
-        while (Date.now() - startTime < 5000) {
-          const { rows } = await client.query(
-            "SELECT pg_try_advisory_xact_lock(hashtext($1)) as locked",
-            [lockKey],
-          );
-          if (rows[0].locked) {
-            acquired = true;
-            break;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
-
-        if (!acquired) {
-          throw createError(ErrorCode.BOOKING_CONFLICT, 409);
-        }
+        // Attempt to acquire advisory lock for up to 5 seconds with exponential backoff
+        await withAdvisoryLock(client, lockKey, 5000);
 
         // Batch-validate both users in a single query (avoids N+1)
         const { rows: users } = await client.query( // use the locked client here instead of db
@@ -213,14 +225,46 @@ export const BookingsService = {
           throw createError(ErrorCode.BOOKING_MENTOR_PROFILE_NOT_FOUND, 404);
         }
         const hourlyRate = mentorProfile.hourly_rate;
-        const amount = ((data.durationMinutes / 60) * hourlyRate).toFixed(7);
+        const amount = formatCurrencyAmount(
+          (data.durationMinutes / 60) * hourlyRate,
+          "XLM",
+        );
 
         // Best-effort USD equivalent (oracle preferred, SDEX fallback via
         // AssetExchangeService). Never blocks booking creation on failure.
+        // Validates rate freshness to avoid storing inaccurate costs from stale cache/oracle outages.
         let usdEquivalent: string | null = null;
         try {
           const rate = await AssetExchangeService.getRate("XLM", "USDC");
-          usdEquivalent = (parseFloat(amount) * parseFloat(rate.rate)).toFixed(2);
+          let isStale = false;
+          if (rate.fetchedAt) {
+            const rateTime = new Date(rate.fetchedAt).getTime();
+            if (
+              isNaN(rateTime) ||
+              Date.now() - rateTime > MAX_USD_EQUIVALENT_RATE_STALENESS_MS
+            ) {
+              isStale = true;
+            }
+          }
+
+          if (isStale) {
+            logger.warn(
+              "Exchange rate for USD equivalent is stale, skipping computation",
+              {
+                mentorId: data.mentorId,
+                fetchedAt: rate.fetchedAt,
+                rateAgeMs: rate.fetchedAt
+                  ? Date.now() - new Date(rate.fetchedAt).getTime()
+                  : null,
+                maxAllowedAgeMs: MAX_USD_EQUIVALENT_RATE_STALENESS_MS,
+              },
+            );
+          } else {
+            usdEquivalent = formatCurrencyAmount(
+              parseFloat(amount) * parseFloat(rate.rate),
+              "USD",
+            );
+          }
         } catch (error) {
           logger.warn("Failed to compute USD equivalent for booking amount", {
             mentorId: data.mentorId,
@@ -291,32 +335,57 @@ export const BookingsService = {
 
   async listBookings(
     userId: string,
-    filters?: { status?: string; cursor?: string; page?: number; limit?: number },
-  ): Promise<{ bookings: BookingRecord[]; total: number }> {
+    filters?: { status?: string; cursor?: string | null; page?: number; limit?: number },
+  ): Promise<{
+    bookings: BookingRecord[];
+    total: number;
+    nextCursor: string | null;
+    hasMore: boolean;
+  }> {
     return this.getUserBookings(userId, filters);
   },
 
   async getUserBookings(
     userId: string,
-    filters?: { status?: string; cursor?: string; page?: number; limit?: number },
-  ): Promise<{ bookings: BookingRecord[]; total: number }> {
+    filters?: { status?: string; cursor?: string | null; page?: number; limit?: number },
+  ): Promise<{
+    bookings: BookingRecord[];
+    total: number;
+    nextCursor: string | null;
+    hasMore: boolean;
+  }> {
+    const isPaginated = Boolean(
+      (filters?.cursor !== undefined && filters.cursor !== null) ||
+        filters?.status ||
+        filters?.page ||
+        filters?.limit,
+    );
+    if (isPaginated) {
+      return BookingModel.findByUserId(userId, filters);
+    }
+
     const cacheKey = CacheKeys.sessionList(userId);
+    const hasFilters = Object.values(filters ?? {}).some(
+      (value) => value !== undefined,
+    );
 
     // Try to get from cache first
     const cached = await CacheService.get<{
       bookings: BookingRecord[];
       total: number;
+      nextCursor: string | null;
+      hasMore: boolean;
     }>(cacheKey);
-    if (cached !== null) {
+    if (cached !== null && typeof cached.hasMore === "boolean") {
       logger.debug("bookings.getUserBookings cache hit", { userId });
       return cached;
     }
 
-    // Not in cache, fetch from database
     const result = await BookingModel.findByUserId(userId, filters);
 
-    // Cache the result for 30 seconds
-    await CacheService.set(cacheKey, result, CacheTTL.veryShort);
+    if (!hasFilters) {
+      await CacheService.set(cacheKey, result, CacheTTL.veryShort);
+    }
 
     return result;
   },
@@ -664,9 +733,15 @@ export const BookingsService = {
           refundedBy: userId,
           contractAddress: metadata.escrow_contract_address || undefined,
           amount: refundInfo.eligible
-            ? String(
-                parseFloat(booking.amount) *
-                  (refundInfo.refundPercentage / 100),
+            ? formatCurrencyAmount(
+                fromMinorUnits(
+                  Math.round(
+                    toMinorUnits(booking.amount, booking.currency) *
+                      (refundInfo.refundPercentage / 100),
+                  ),
+                  booking.currency,
+                ),
+                booking.currency,
               )
             : undefined,
         });
@@ -733,8 +808,15 @@ export const BookingsService = {
         {
           type: "refund",
           paymentId: booking.transaction_id,
-          amount: String(
-            parseFloat(booking.amount) * (refundInfo.refundPercentage / 100),
+          amount: formatCurrencyAmount(
+            fromMinorUnits(
+              Math.round(
+                toMinorUnits(booking.amount, booking.currency) *
+                  (refundInfo.refundPercentage / 100),
+              ),
+              booking.currency,
+            ),
+            booking.currency,
           ),
           currency: booking.currency,
           userId: booking.mentee_id,
@@ -827,6 +909,18 @@ export const BookingsService = {
       throw createError(ErrorCode.BOOKING_RESCHEDULE_NOT_ALLOWED, 400);
     }
 
+    // Issue #1299: new time must be at least 30 minutes in the future —
+    // mirrors `futureScheduledAt` in bookings.schemas.ts. Guard here so
+    // non-HTTP callers (queues, offline sync) get the same rule before any
+    // DB writes.
+    if (
+      !(newScheduledAt instanceof Date) ||
+      Number.isNaN(newScheduledAt.getTime()) ||
+      newScheduledAt.getTime() <= Date.now() + 30 * 60 * 1000
+    ) {
+      throw createError(ErrorCode.BOOKING_INVALID_TIME, 400);
+    }
+
     // Check for conflicts at new time
     const hasConflict = await BookingModel.checkConflict(
       booking.mentor_id,
@@ -888,7 +982,7 @@ export const BookingsService = {
 
     return {
       paymentStatus: booking.payment_status,
-      amount: booking.amount,
+      amount: formatCurrencyAmount(booking.amount, booking.currency),
       currency: booking.currency,
       stellarTxHash: booking.stellar_tx_hash,
       transactionId: booking.transaction_id,
