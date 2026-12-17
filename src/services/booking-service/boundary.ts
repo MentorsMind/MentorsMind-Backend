@@ -1,6 +1,11 @@
 /**
  * booking-service boundary (issue #860).
  *
+ * Planning-only metadata: this definition is not registered with `src/gateway`.
+ * The helper below targets the legacy services gateway registry; it does not
+ * enable route forwarding. Wire it into the runtime gateway only as part of a
+ * deliberate service cutover with deployed upstream instances.
+ *
  * Bookings are the busiest write path and the natural second extraction: they
  * are read-heavy for mentees, write-heavy around session times, and their load
  * profile does not resemble the rest of the monolith.
