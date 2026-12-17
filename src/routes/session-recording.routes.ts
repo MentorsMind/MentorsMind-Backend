@@ -1,4 +1,4 @@
-import express, { Router } from 'express';
+import { Router } from 'express';
 import { SessionRecordingController } from '../controllers/session-recording.controller';
 import { authenticate, requireRole } from '../middleware/auth.middleware';
 import {
@@ -10,7 +10,6 @@ import { validate } from '../middleware/validation.middleware';
 import {
   startRecordingSchema,
   recordingIdParamSchema,
-  uploadRecordingSchema,
   completeRecordingSchema,
   updateConsentSchema,
   generatePlaybackUrlSchema,
@@ -198,12 +197,6 @@ router.get(
 // Upload / completion (internal / service-to-service endpoints)
 // These update an existing recording record; the caller must be authenticated.
 // ─────────────────────────────────────────────────────────────────────────────
-
-router.post(
-  '/recordings/:recordingId/upload',
-  express.json({ limit: '50mb' }),
-  asyncHandler(SessionRecordingController.uploadRecording),
-);
 
 router.post(
   '/recordings/:recordingId/complete',

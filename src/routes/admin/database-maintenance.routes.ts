@@ -5,15 +5,15 @@
  * monitoring, and viewing maintenance history.
  */
 
+import { Router, Request, Response } from 'express';
+import { authenticate } from '../../middleware/auth.middleware';
+import { requireAdmin } from '../../middleware/admin-auth.middleware';
 import databaseMaintenanceManager from '../../utils/database-maintenance.utils';
 import { logger } from '../../utils/logger.utils';
 import databaseMaintenanceJob from '../../jobs/database-maintenance.job';
 
-type Router = any;
-type Request = any;
-type Response = any;
-
-const router: Router = {};
+const router = Router();
+router.use(authenticate, requireAdmin);
 
 /**
  * GET /admin/maintenance/status
