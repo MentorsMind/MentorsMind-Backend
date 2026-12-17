@@ -58,6 +58,13 @@ export interface AssessmentResponse {
   answered_at: Date;
 }
 
+const ASSESSMENT_COLUMNS =
+  "id, title, skill, difficulty, questions, time_limit, passing_score, adaptive_enabled, created_by, created_at, updated_at";
+const ASSESSMENT_RESULT_COLUMNS =
+  "id, user_id, assessment_id, score, passed, answers, skill_level, recommendations, completed_at, ability_estimate";
+const ASSESSMENT_RESPONSE_COLUMNS =
+  "id, user_id, assessment_id, question_id, selected_option, is_correct, difficulty_parameter, ability_estimate_after, answered_at";
+
 export const AssessmentModel = {
   async create(
     data: Omit<Assessment, "id" | "created_at" | "updated_at">,
@@ -81,14 +88,14 @@ export const AssessmentModel = {
 
   async findById(id: string): Promise<Assessment | null> {
     const { rows } = await pool.query<Assessment>(
-      "SELECT * FROM assessments WHERE id=$1",
+      `SELECT ${ASSESSMENT_COLUMNS} FROM assessments WHERE id=$1`,
       [id],
     );
     return rows[0] ?? null;
   },
 
   async findAll(skill?: string, difficulty?: string): Promise<Assessment[]> {
-    let query = "SELECT * FROM assessments WHERE 1=1";
+    let query = `SELECT ${ASSESSMENT_COLUMNS} FROM assessments WHERE 1=1`;
     const params: string[] = [];
     if (skill) {
       params.push(skill);
@@ -127,7 +134,7 @@ export const AssessmentModel = {
 
   async findResultsByUser(userId: string): Promise<AssessmentResult[]> {
     const { rows } = await pool.query<AssessmentResult>(
-      "SELECT * FROM assessment_results WHERE user_id=$1 ORDER BY completed_at DESC",
+      `SELECT ${ASSESSMENT_RESULT_COLUMNS} FROM assessment_results WHERE user_id=$1 ORDER BY completed_at DESC`,
       [userId],
     );
     return rows;
@@ -160,7 +167,7 @@ export const AssessmentModel = {
     assessmentId: string,
   ): Promise<AssessmentResponse[]> {
     const { rows } = await pool.query<AssessmentResponse>(
-      `SELECT * FROM assessment_responses
+      `SELECT ${ASSESSMENT_RESPONSE_COLUMNS} FROM assessment_responses
        WHERE user_id=$1 AND assessment_id=$2
        ORDER BY answered_at ASC`,
       [userId, assessmentId],

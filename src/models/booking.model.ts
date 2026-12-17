@@ -41,6 +41,14 @@ export interface BookingRecord {
   updated_at: Date;
 }
 
+const BOOKING_COLUMNS = `id, tenant_id, mentee_id, mentor_id, scheduled_at,
+  duration_minutes, topic, notes, status, amount, currency, usd_equivalent,
+  payment_status, stellar_tx_hash, transaction_id, cancellation_reason,
+  session_id, meeting_id, meeting_url, mentor_joined_at, mentee_joined_at,
+  no_show_detected_at, no_show_refund_tx_hash, no_show_offender_role,
+  no_show_dispute_deadline, no_show_disputed_at, no_show_dispute_status,
+  no_show_dispute_reason, no_show_penalty_points, created_at, updated_at`;
+
 export const BookingModel = {
   async create(data: {
     menteeId: string;
@@ -79,7 +87,7 @@ export const BookingModel = {
 
   async findById(id: string): Promise<BookingRecord | null> {
     const { query, params } = withCurrentTenantFilter(
-      `SELECT * FROM bookings WHERE id = $1`,
+      `SELECT ${BOOKING_COLUMNS} FROM bookings WHERE id = $1`,
       [id],
     );
     const { rows } = await db.query(query, params);
@@ -153,7 +161,7 @@ export const BookingModel = {
     }
 
     const { query: dataQuery, params: dataParams } = withCurrentTenantFilter(
-      `SELECT * FROM bookings WHERE ${whereClause}${cursorClause}`,
+      `SELECT ${BOOKING_COLUMNS} FROM bookings WHERE ${whereClause}${cursorClause}`,
       whereParams,
     );
     const limitParam = dataParams.length + 1;
@@ -190,7 +198,7 @@ export const BookingModel = {
   async findByUserIds(userIds: string[]): Promise<BookingRecord[]> {
     if (userIds.length === 0) return [];
     const { query, params } = withCurrentTenantFilter(
-      `SELECT * FROM bookings WHERE mentee_id = ANY($1) OR mentor_id = ANY($1)`,
+      `SELECT ${BOOKING_COLUMNS} FROM bookings WHERE mentee_id = ANY($1) OR mentor_id = ANY($1)`,
       [userIds],
     );
     const { rows } = await db.query(
@@ -348,7 +356,7 @@ export const BookingModel = {
 
     if (fields.length === 0) {
       const { rows } = await client.query(
-        `SELECT * FROM bookings WHERE id = $1`,
+        `SELECT ${BOOKING_COLUMNS} FROM bookings WHERE id = $1`,
         [id],
       );
       return rows[0] || null;
@@ -411,7 +419,7 @@ export const BookingModel = {
     offset = 0,
   ): Promise<BookingRecord[]> {
     const { rows } = await db.query(
-      `SELECT * FROM bookings ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+      `SELECT ${BOOKING_COLUMNS} FROM bookings ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
       [limit, offset],
     );
     return rows;
