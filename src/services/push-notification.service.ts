@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import * as admin from "firebase-admin";
 import pool from "../config/database";
 import { PushTokensModel, PushTokenRecord } from "../models/push-tokens.model";
@@ -331,7 +332,7 @@ export class PushNotificationService {
           await PushTokensModel.updateLastUsed(token);
 
           this.recordAnalytics({
-            id: `del_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+            id: `del_${randomUUID()}`,
             userId: tokenRecord.user_id,
             token,
             title: payload.title,
@@ -358,7 +359,7 @@ export class PushNotificationService {
           }
 
           this.recordAnalytics({
-            id: `del_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+            id: `del_${randomUUID()}`,
             userId: tokenRecord.user_id,
             token,
             title: payload.title,
@@ -377,7 +378,7 @@ export class PushNotificationService {
         await PushTokensModel.updateLastUsed(token);
 
         this.recordAnalytics({
-          id: `del_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+          id: `del_${randomUUID()}`,
           userId: tokenRecord.user_id,
           token,
           title: payload.title,
