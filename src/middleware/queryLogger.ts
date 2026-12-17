@@ -154,8 +154,10 @@ export function instrumentPool(): void {
   // the built-in event API doesn't expose duration.
   const originalQuery = pool.query.bind(pool);
 
-  // @ts-ignore — we're augmenting the pool prototype at runtime
-  pool.query = async function instrumentedQuery(
+  const instrumentedPool = pool as unknown as {
+    query: (textOrConfig: any, valuesOrCallback?: any) => Promise<any>;
+  };
+  instrumentedPool.query = async function instrumentedQuery(
     textOrConfig: any,
     valuesOrCallback?: any,
   ): Promise<any> {
