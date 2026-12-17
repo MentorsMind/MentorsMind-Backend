@@ -5,6 +5,8 @@ import { validate } from "../middleware/validation.middleware";
 import { WalletActivationController } from "../controllers/walletActivation.controller";
 import { WalletsController } from "../controllers/wallets.controller";
 import { walletTransferSchema } from "../validators/schemas/wallet.schemas";
+import { zeroTrust } from "../middleware/zero-trust.middleware";
+import { RESOURCE_SENSITIVITY } from "../config/security-policies";
 
 const router = Router();
 
@@ -33,6 +35,7 @@ const router = Router();
 router.post(
   "/activate",
   authenticate,
+  zeroTrust(RESOURCE_SENSITIVITY.SENSITIVE),
   asyncHandler(WalletActivationController.activate),
 );
 
@@ -86,6 +89,7 @@ router.post(
 router.post(
   "/:id/transfer",
   authenticate,
+  zeroTrust(RESOURCE_SENSITIVITY.SENSITIVE),
   validate(walletTransferSchema),
   asyncHandler(WalletsController.transfer),
 );
@@ -283,6 +287,7 @@ router.get(
 router.post(
   "/payout",
   authenticate,
+  zeroTrust(RESOURCE_SENSITIVITY.SENSITIVE),
   asyncHandler(WalletsController.requestPayout),
 );
 
