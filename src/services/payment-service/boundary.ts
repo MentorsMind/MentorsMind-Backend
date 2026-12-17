@@ -1,6 +1,11 @@
 /**
  * payment-service boundary (issue #860).
  *
+ * Planning-only metadata: this definition is not registered with `src/gateway`.
+ * The helper below targets the legacy services gateway registry; it does not
+ * enable route forwarding. Wire it into the runtime gateway only as part of a
+ * deliberate service cutover with deployed upstream instances.
+ *
  * Extracted first in most migrations, for a reason that is not about load: it
  * has the strictest correctness requirements and the clearest audit boundary,
  * so isolating it shrinks the surface that can corrupt money.

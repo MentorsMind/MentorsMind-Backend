@@ -18,6 +18,7 @@ import crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import pool from '../config/database';
 import { redis } from '../config/redis';
+import { AuditLogModel } from '../models/audit-log.model';
 import { logger } from '../utils/logger.utils';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -617,11 +618,21 @@ export const SessionService = {
       details: params.details,
     });
 
-    // TODO: Optionally persist to audit_logs table for long-term tracking
-    // await pool.query(
-    //   `INSERT INTO audit_logs (user_id, action, metadata, level) VALUES ($1, $2, $3, $4)`,
-    //   [params.userId, params.type, JSON.stringify(params.details), params.severity]
-    // );
+    await AuditLogModel.create({
+      level: params.severity,
+      action: params.type,
+      message: params.description,
+      user_id: params.userId,
+      entity_type: 'session',
+      entity_id: params.sessionId,
+      metadata: {
+        sessionId: params.sessionId,
+        score: params.score,
+        details: params.details ?? {},
+      },
+      ip_address: null,
+      user_agent: null,
+    });
   },
 };
 

@@ -1,6 +1,11 @@
 /**
  * user-service boundary (issue #860).
  *
+ * Planning-only metadata: this definition is not registered with `src/gateway`.
+ * The helper below targets the legacy services gateway registry; it does not
+ * enable route forwarding. Wire it into the runtime gateway only as part of a
+ * deliberate service cutover with deployed upstream instances.
+ *
  * A boundary is a claim about ownership: which tables this service writes,
  * which routes it serves, and what other services may ask of it. Declaring it
  * in code — before any process is split out — is what makes the migration
