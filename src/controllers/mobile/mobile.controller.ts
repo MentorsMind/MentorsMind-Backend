@@ -38,7 +38,7 @@ export const MobileController = {
         return;
       }
 
-      const payload = (OfflineSyncService as any).createSyncPayload(
+      const payload = OfflineSyncService.createSyncPayload(
         userId,
         "mobile-device",
         {
@@ -79,7 +79,7 @@ export const MobileController = {
     }
 
     const { deviceId, lastSyncedAt, pendingChanges } = parsed.data;
-    const payload = (OfflineSyncService as any).createSyncPayload(userId, deviceId, {
+    const payload = OfflineSyncService.createSyncPayload(userId, deviceId, {
       lastSyncedAt,
       pendingChanges,
     });

@@ -13,6 +13,7 @@
  */
 import { Router } from "express";
 import authRoutes from "../auth.routes";
+import mobileRoutes from "../mobile.routes";
 import usersRoutes from "../users.routes";
 import exportRoutes from "../export.routes";
 import adminRoutes from "../admin.routes";
@@ -196,6 +197,8 @@ router.use("/leaderboard", leaderboardRoutes);
 
 // CSP violation reports are unauthenticated browser callbacks.
 router.use("/csp-report", cspReportRoutes);
+
+router.use("/mobile", mobileRoutes);
 
 export default router;
 

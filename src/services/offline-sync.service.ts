@@ -392,4 +392,27 @@ export const OfflineSyncService = {
       cursor,
     };
   },
+
+  createSyncPayload(
+    userId: string,
+    deviceId: string,
+    options: {
+      lastSyncedAt?: string;
+      pendingChanges?: Array<Record<string, unknown>>;
+    } = {},
+  ): {
+    userId: string;
+    deviceId: string;
+    lastSyncedAt: string;
+    pendingChanges: Array<Record<string, unknown>>;
+    generatedAt: string;
+  } {
+    return {
+      userId,
+      deviceId,
+      lastSyncedAt: options.lastSyncedAt ?? new Date(0).toISOString(),
+      pendingChanges: options.pendingChanges ?? [],
+      generatedAt: new Date().toISOString(),
+    };
+  },
 };
