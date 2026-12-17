@@ -23,13 +23,30 @@ export interface AuthTokens {
   refreshToken: string;
 }
 
-export interface AuthUserRecord extends UserRecord {
+export interface AuthUserRecord
+  extends Pick<
+    UserRecord,
+    "id" | "email" | "role" | "user_tier" | "first_name" | "last_name"
+  > {
   password_hash: string;
   reset_token: string | null;
   reset_token_expires: Date | null;
 }
 
 export const AuthService = {
+  async findAuthUserById(
+    userId: string,
+  ): Promise<AuthUserRecord | null> {
+    const { rows } = await pool.query<AuthUserRecord>(
+      `SELECT id, email, role, user_tier, first_name, last_name,
+              password_hash, reset_token, reset_token_expires
+       FROM users
+       WHERE id = $1 AND deleted_at IS NULL`,
+      [userId],
+    );
+    return rows[0] ?? null;
+  },
+
   async register(
     input: RegisterInput,
   ): Promise<AuthTokens & { userId: string }> {
