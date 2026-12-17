@@ -2,8 +2,14 @@ import { Router } from "express";
 import { LearningPathController } from "../controllers/learning-path.controller";
 import { LearningPathPurchaseController } from "../controllers/learning-path-purchase.controller";
 import { authenticate as authenticateToken } from "../middleware/auth.middleware";
-import { validationMiddleware as validateRequest } from "../middleware/validation.middleware";
+import { validate, validationMiddleware as validateRequest } from "../middleware/validation.middleware";
 import { body, param } from "express-validator";
+import {
+  addPrerequisiteSchema,
+  createLearningPathSchema,
+  pathIdParamSchema,
+  updateLearningPathSchema,
+} from "../validators/schemas/learning-path.schemas";
 
 const router = Router();
 
@@ -209,8 +215,7 @@ router.get(
  */
 router.post(
   "/:pathId/prerequisites",
-  validatePathId,
-  validateRequest,
+  validate(addPrerequisiteSchema),
   LearningPathController.addPrerequisite,
 );
 
@@ -239,8 +244,7 @@ router.post(
  */
 router.put(
   "/:pathId",
-  validatePathId,
-  validateRequest,
+  validate(updateLearningPathSchema),
   LearningPathController.updatePath,
 );
 
@@ -269,8 +273,7 @@ router.put(
  */
 router.delete(
   "/:pathId",
-  validatePathId,
-  validateRequest,
+  validate(pathIdParamSchema),
   LearningPathController.deletePath,
 );
 
