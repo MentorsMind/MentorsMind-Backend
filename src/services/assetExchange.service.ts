@@ -18,6 +18,7 @@ import { createError } from '../middleware/errorHandler';
 import { ErrorCode } from '../errors/error-codes';
 import { logger } from '../utils/logger.utils';
 import { v4 as uuidv4 } from 'uuid';
+import { env } from '../config/env';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -29,6 +30,7 @@ const RATE_STALE_PCT = 2;             // reject if rate moved > 2 % since quote
 const RATE_TTL_SECONDS = 60;          // Redis TTL for exchange rates
 const QUOTE_TTL_SECONDS = 120;        // Quotes valid for 2 minutes
 const REFRESH_INTERVAL_MS = 60_000;   // Background refresh every 60 s
+let refreshTimer: NodeJS.Timeout | null = null;
 
 // ---------------------------------------------------------------------------
 // Supported assets
@@ -41,10 +43,13 @@ export interface SupportedAsset {
   network: 'mainnet' | 'testnet' | 'both';
 }
 
-/**
- * Issuers sourced from official Circle / PayPal Stellar documentation.
- * Testnet issuers are placeholders — replace with real testnet anchors as needed.
- */
+const usdcIssuer = env.STELLAR_NETWORK === 'mainnet'
+  ? env.STELLAR_USDC_MAINNET_ISSUER
+  : env.STELLAR_USDC_TESTNET_ISSUER ?? null;
+const pyusdIssuer = env.STELLAR_NETWORK === 'mainnet'
+  ? env.STELLAR_PYUSD_MAINNET_ISSUER
+  : env.STELLAR_PYUSD_TESTNET_ISSUER ?? null;
+
 export const SUPPORTED_ASSETS: Record<string, SupportedAsset> = {
   XLM: {
     code: 'XLM',
@@ -54,15 +59,13 @@ export const SUPPORTED_ASSETS: Record<string, SupportedAsset> = {
   },
   USDC: {
     code: 'USDC',
-    // Circle's mainnet USDC issuer on Stellar
-    issuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+    issuer: usdcIssuer,
     name: 'USD Coin (Circle)',
     network: 'both',
   },
   PYUSD: {
     code: 'PYUSD',
-    // PayPal's mainnet PYUSD issuer on Stellar
-    issuer: 'GCZJM35NKGVK47BB4SPBDV25477PZYIYPVVG453LPYFNXLS3FGHDXOCM',
+    issuer: pyusdIssuer,
     name: 'PayPal USD',
     network: 'both',
   },
@@ -250,6 +253,8 @@ export const AssetExchangeService = {
    * Call once at application startup.
    */
   startRateRefresh(): void {
+    if (refreshTimer) return;
+
     const pairs = this._allPairs();
     const refresh = async () => {
       await Promise.allSettled(
@@ -271,8 +276,15 @@ export const AssetExchangeService = {
 
     // Run immediately, then on interval
     refresh();
-    setInterval(refresh, REFRESH_INTERVAL_MS);
+    refreshTimer = setInterval(refresh, REFRESH_INTERVAL_MS);
+    refreshTimer.unref();
     logger.info('AssetExchangeService: rate refresh started', { intervalMs: REFRESH_INTERVAL_MS });
+  },
+
+  stop(): void {
+    if (!refreshTimer) return;
+    clearInterval(refreshTimer);
+    refreshTimer = null;
   },
 
   // ---------------------------------------------------------------------------

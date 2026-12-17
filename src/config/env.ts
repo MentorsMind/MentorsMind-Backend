@@ -102,6 +102,16 @@ export const envSchema = z.object({
 
   // Stellar
   STELLAR_NETWORK: z.enum(["testnet", "mainnet"]).default("testnet"),
+  STELLAR_USDC_TESTNET_ISSUER: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
+  STELLAR_USDC_MAINNET_ISSUER: z
+    .string()
+    .regex(/^G[A-Z2-7]{55}$/)
+    .default("GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"),
+  STELLAR_PYUSD_TESTNET_ISSUER: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
+  STELLAR_PYUSD_MAINNET_ISSUER: z
+    .string()
+    .regex(/^G[A-Z2-7]{55}$/)
+    .default("GCZJM35NKGVK47BB4SPBDV25477PZYIYPVVG453LPYFNXLS3FGHDXOCM"),
   STELLAR_API_TIMEOUT_MS: z
     .string()
     .regex(/^\d+$/, "STELLAR_API_TIMEOUT_MS must be a non-negative integer")
