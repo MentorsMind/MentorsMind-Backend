@@ -4,6 +4,8 @@
  */
 const REQUIRED_QUEUE_KEYS = [
   'EMAIL',
+  'ACCOUNT_DELETION',
+  'WEBHOOK_DELIVERY',
   'PAYMENT_POLL',
   'ESCROW_RELEASE',
   'REPORT',
@@ -16,6 +18,7 @@ const REQUIRED_QUEUE_KEYS = [
   'MAINTENANCE',
   'TRANSCRIPTION',
   'DOMAIN_EVENTS',
+  'QUALITY_SCORE',
   'RECORDING_CLEANUP',
   'ANALYTICS_REFRESH',
   'INSIGHT_GENERATION',
@@ -23,6 +26,8 @@ const REQUIRED_QUEUE_KEYS = [
   'ONBOARDING_NUDGE',
   'TAX_REPORTING',
   'REPUTATION_SYNC',
+  'VESTING_SYNC',
+  'AUTH_ATTEMPT',
   'RETENTION_ENFORCEMENT',
 ];
 
@@ -60,6 +65,7 @@ function loadWorkersIndex(queueNames: Record<string, string>) {
   jest.doMock('../incident-handler.worker', () => ({ incidentHandlerWorker: stubWorker() }));
   jest.doMock('../onboardingNudge.worker', () => ({ onboardingNudgeWorker: stubWorker() }));
   jest.doMock('../tax-reporting.worker', () => ({ taxReportingWorker: stubWorker() }));
+  jest.doMock('../auth-attempt.worker', () => ({ authAttemptWorker: stubWorker() }));
   jest.doMock('../scheduler', () => ({
     startScheduler: jest.fn(),
     stopScheduler: jest.fn(),
@@ -91,6 +97,16 @@ describe('workers/index queue name validation', () => {
     expect(logger.error).toHaveBeenCalledWith('[Workers] Startup validation failed', {
       error: expect.stringContaining('RETENTION_ENFORCEMENT'),
     });
+  });
+
+  it('fails startup when an auxiliary worker queue is missing from QUEUE_NAMES', () => {
+    const { load } = loadWorkersIndex(
+      toQueueNames(REQUIRED_QUEUE_KEYS.filter((key) => key !== 'ACCOUNT_DELETION')),
+    );
+
+    expect(() => load()).toThrow(
+      'Queue name ACCOUNT_DELETION is used by a worker but not defined in QUEUE_NAMES',
+    );
   });
 
   it('fails startup for any other missing required queue name', () => {

@@ -33,6 +33,7 @@ export class ConnectionHealthService extends EventEmitter {
       () => this.performHealthChecks(),
       this.config.healthCheckIntervalMs
     );
+    this.healthCheckInterval.unref();
   }
 
   /**
