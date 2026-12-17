@@ -42,7 +42,8 @@ export class ResponseUtil {
   static validationError(
     res: Response,
     errors: ValidationError[],
-    message: string = 'Validation failed'
+    message: string = 'Validation failed',
+    statusCode: number = 400
   ): Response {
     const response: ApiResponse = {
       status: 'fail',
@@ -51,7 +52,7 @@ export class ResponseUtil {
       timestamp: new Date().toISOString(),
     };
 
-    return res.status(400).json(response);
+    return res.status(statusCode).json(response);
   }
 
   static created<T>(res: Response, data: T, message?: string): Response {
