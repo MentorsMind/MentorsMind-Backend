@@ -170,6 +170,34 @@ export function formatCurrencyAmount(amount: number | string, currency: string):
 }
 
 /**
+ * Compute session amount from hourly rate and duration using exact integer
+ * minor-unit (BigInt) arithmetic to avoid IEEE-754 floating-point drift.
+ */
+export function calculateDurationAmount(
+  hourlyRate: number | string,
+  durationMinutes: number,
+  currency: string,
+): string {
+  const rateMinor = toMinorUnits(hourlyRate, currency);
+  const totalMinor = (rateMinor * BigInt(Math.round(durationMinutes))) / 60n;
+  return fromMinorUnits(totalMinor, currency);
+}
+
+/**
+ * Compute a percentage of an amount using exact integer minor-unit (BigInt)
+ * arithmetic to avoid IEEE-754 floating-point drift.
+ */
+export function calculatePercentageAmount(
+  amount: number | string,
+  percentage: number,
+  currency: string,
+): string {
+  const amountMinor = toMinorUnits(amount, currency);
+  const pctMinor = (amountMinor * BigInt(Math.round(percentage))) / 100n;
+  return fromMinorUnits(pctMinor, currency);
+}
+
+/**
  * Validate and normalize an amount into a plain decimal string.
  * Accepts numbers or numeric strings; rejects NaN, Infinity, and malformed input.
  */
