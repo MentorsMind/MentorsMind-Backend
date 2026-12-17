@@ -1,12 +1,31 @@
 import { Router, Response } from "express";
+import { z } from "zod";
 import {
   authenticate,
   AuthenticatedRequest,
 } from "../middleware/auth.middleware";
+import { validate } from "../middleware/validation.middleware";
 import { MentorMatchingV2Service } from "../services/mentor-matching-v2.service";
 import { asyncHandler } from "../utils/asyncHandler.utils";
 
 const router = Router();
+
+const findMatchesSchema = z.object({
+  body: z.object({
+    skills: z.array(z.string()).optional(),
+    budget: z.number().nonnegative().optional(),
+    limit: z.number().int().positive().optional(),
+  }),
+});
+
+const learningProfileSchema = z.object({
+  body: z.object({
+    learningStyle: z.enum(["visual", "auditory", "kinesthetic", "reading"]),
+    pace: z.enum(["slow", "moderate", "fast"]),
+    preferredSessionLength: z.number().int().positive(),
+    communicationStyle: z.string().min(1),
+  }),
+});
 
 /**
  * @swagger
@@ -33,6 +52,7 @@ const router = Router();
 router.post(
   "/matches",
   authenticate,
+  validate(findMatchesSchema),
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const { skills, budget, limit } = req.body;
     const matches = await MentorMatchingV2Service.findMatches(
@@ -93,6 +113,7 @@ router.get(
 router.put(
   "/learning-profile",
   authenticate,
+  validate(learningProfileSchema),
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const profile = await MentorMatchingV2Service.saveLearningProfile({
       userId: req.user!.userId,
