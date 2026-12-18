@@ -13,6 +13,11 @@
  */
 
 import { Router } from "express";
+import { validate } from "../middleware/validation.middleware";
+import {
+  consentFieldsSchema,
+  withdrawConsentSchema,
+} from "../validators/schemas/consent-credentials.schemas";
 import { ConsentController } from "../controllers/consent.controller";
 import { authenticate } from "../middleware/auth.middleware";
 import { requireRole } from "../middleware/rbac.middleware";
@@ -82,7 +87,7 @@ const router = Router();
  *       401:
  *         description: Unauthorized
  */
-router.post("/", authenticate, asyncHandler(ConsentController.recordConsent));
+router.post("/", authenticate, validate(consentFieldsSchema), asyncHandler(ConsentController.recordConsent));
 
 /**
  * @swagger
@@ -124,7 +129,7 @@ router.get("/", authenticate, asyncHandler(ConsentController.getConsent));
  *       401:
  *         description: Unauthorized
  */
-router.put("/", authenticate, asyncHandler(ConsentController.updateConsent));
+router.put("/", authenticate, validate(consentFieldsSchema), asyncHandler(ConsentController.updateConsent));
 
 /**
  * @swagger
@@ -157,6 +162,7 @@ router.put("/", authenticate, asyncHandler(ConsentController.updateConsent));
 router.post(
   "/withdraw",
   authenticate,
+  validate(withdrawConsentSchema),
   asyncHandler(ConsentController.withdrawConsent),
 );
 

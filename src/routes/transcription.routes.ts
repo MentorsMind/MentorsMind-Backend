@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { TranscriptionController } from '../controllers/transcription.controller';
 import { authenticate } from '../middleware/auth.middleware';
+import { validate } from '../middleware/validation.middleware';
+import { triggerTranscriptionSchema } from '../validators/schemas/progress-sync-transcription.schemas';
 
 const router = Router({ mergeParams: true });
 
@@ -41,7 +43,7 @@ const router = Router({ mergeParams: true });
  *       403: { description: Forbidden }
  *       404: { description: Booking not found }
  */
-router.post('/', authenticate, TranscriptionController.triggerTranscription);
+router.post('/', authenticate, validate(triggerTranscriptionSchema), TranscriptionController.triggerTranscription);
 
 /**
  * @swagger
