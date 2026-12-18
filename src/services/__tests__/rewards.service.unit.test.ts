@@ -1,6 +1,7 @@
 import { RewardsService } from "../rewards.service";
 import pool from "../../config/database";
 import { CacheService } from "../cache.service";
+import { DatabaseService } from "../database.service";
 
 jest.mock("../../config/database", () => ({
   __esModule: true,
@@ -17,6 +18,12 @@ jest.mock("../cache.service", () => ({
     get: jest.fn(),
     set: jest.fn(),
     del: jest.fn(),
+  },
+}));
+
+jest.mock("../database.service", () => ({
+  DatabaseService: {
+    withTransaction: jest.fn(),
   },
 }));
 
@@ -81,6 +88,16 @@ describe("RewardsService (#918)", () => {
         .mockResolvedValueOnce({ rows: [{ id: "payout-999" }] })
         // Referral update query
         .mockResolvedValueOnce({ rows: [] });
+      (DatabaseService.withTransaction as jest.Mock).mockImplementationOnce(async (callback) => {
+        const client = {
+          query: jest.fn()
+            .mockResolvedValueOnce({ rows: [] })
+            .mockResolvedValueOnce({ rows: [] })
+            .mockResolvedValueOnce({ rows: [{ id: "payout-999", status: "completed", transaction_hash: "tx-999" }] })
+            .mockResolvedValueOnce({ rows: [] }),
+        };
+        return callback(client);
+      });
 
       const result = await RewardsService.distributeReward({
         userId: "user-123",
@@ -94,6 +111,52 @@ describe("RewardsService (#918)", () => {
       expect(result.totalAwarded).toBe(25);
       expect(result.stellarTransactionHash).toBeDefined();
       expect(result.status).toBe("completed");
+    });
+
+    it("does not insert or award a second Stellar payout on retry", async () => {
+      (CacheService.get as jest.Mock).mockResolvedValue(null);
+      (pool.query as jest.Mock).mockImplementation((sql: string) => {
+        if (sql.includes("COUNT(*)")) return Promise.resolve({ rows: [{ count: "0" }] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      let storedPayout: Record<string, unknown> | null = null;
+      const payoutInsert = jest.fn(async (_sql: string, values: unknown[]) => {
+        const metadata = JSON.parse(values[4] as string);
+        storedPayout = {
+          id: "payout-once",
+          status: "completed",
+          transaction_hash: values[3],
+          metadata,
+        };
+        return { rows: [storedPayout] };
+      });
+      (DatabaseService.withTransaction as jest.Mock).mockImplementation(async (callback) =>
+        callback({
+          query: jest.fn(async (sql: string, values?: unknown[]) => {
+            if (sql.includes("SELECT * FROM reward_payouts")) {
+              return { rows: storedPayout ? [storedPayout] : [] };
+            }
+            if (sql.includes("INSERT INTO reward_payouts")) {
+              return payoutInsert(sql, values ?? []);
+            }
+            return { rows: [] };
+          }),
+        }),
+      );
+
+      const input = {
+        userId: "user-retry",
+        eventType: "first_booking" as const,
+        referenceId: "booking-123",
+      };
+      const firstAttempt = await RewardsService.distributeReward(input);
+      const retryAttempt = await RewardsService.distributeReward(input);
+
+      expect(payoutInsert).toHaveBeenCalledTimes(1);
+      expect(firstAttempt.payoutId).toBe("payout-once");
+      expect(retryAttempt.payoutId).toBe("payout-once");
+      expect(retryAttempt.stellarTransactionHash).toBe(firstAttempt.stellarTransactionHash);
     });
   });
 

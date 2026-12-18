@@ -73,6 +73,8 @@ import { registerBookingProjectionHandlers } from "./events/booking.projections"
 import { ProjectionService } from "./services/projection.service";
 import pool from "./config/database";
 import { redis } from "./config/redis";
+import { AssetExchangeService } from "./services/assetExchange.service";
+import { SorobanEscrowService } from "./services/sorobanEscrow.service";
 
 // Import queues for side effects
 import "./queues/bulk.queue";
@@ -196,13 +198,7 @@ goalReminderJob.initialize();
 disputeEscalationJob.initialize();
 
 // Start background exchange rate refresh
-import("./services/assetExchange.service")
-  .then(({ AssetExchangeService }) => {
-    AssetExchangeService.startRateRefresh();
-  })
-  .catch((err) =>
-    logger.error("Failed to start asset exchange rate refresh", { error: err }),
-  );
+AssetExchangeService.startRateRefresh();
 
 server.listen(PORT, () => {
   logger.info("Server started", {
@@ -223,6 +219,8 @@ async function shutdown(signal: string) {
   backupJob.stop();
   goalReminderJob.stop();
   disputeEscalationJob.stop();
+  AssetExchangeService.stop();
+  SorobanEscrowService.stopPendingEscrowMonitoring();
   keyRotationJob.stop();
   await Promise.allSettled([
     emailWorker.close(),

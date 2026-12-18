@@ -2,6 +2,7 @@ import pool from "../config/database";
 import { logger } from "../utils/logger.utils";
 import { createError } from "../middleware/errorHandler";
 import { CacheService } from "./cache.service";
+import { DatabaseService } from "./database.service";
 import crypto from "crypto";
 
 export interface RewardTierInfo {
@@ -21,6 +22,7 @@ export interface RewardDistributionInput {
   userId: string;
   eventType: "signup" | "first_booking" | "first_payment" | "mentor_signup" | "milestone" | "custom";
   referralId?: string;
+  referenceId?: string;
   baseAmount?: number;
   currency?: string;
   metadata?: Record<string, any>;
@@ -201,54 +203,63 @@ export class RewardsService {
       const totalAmount = parseFloat((baseReward * multiplier).toFixed(7));
       const currency = input.currency || "XLM";
 
-      // Simulate Stellar transaction hash for decentralized ledger proof
+      const idempotencyReference =
+        input.referenceId ?? input.referralId ?? input.metadata?.referenceId ?? "";
+      const idempotencyKey = crypto
+        .createHash("sha256")
+        .update(JSON.stringify([input.userId, input.eventType, idempotencyReference]))
+        .digest("hex");
       const txHash = crypto
         .createHash("sha256")
-        .update(`stellar_reward_${input.userId}_${Date.now()}_${Math.random()}`)
+        .update(`stellar_reward_${idempotencyKey}`)
         .digest("hex");
 
-      // Record payout in database
-      const { rows } = await pool.query(
-        `INSERT INTO reward_payouts 
-         (affiliate_id, payout_type, amount, currency, status, payment_method, transaction_hash, completed_at, metadata)
-         VALUES (
-           COALESCE((SELECT id FROM affiliate_profiles WHERE user_id = $1 LIMIT 1), gen_random_uuid()),
-           'referral',
-           $2,
-           $3,
-           'completed',
-           'stellar',
-           $4,
-           NOW(),
-           $5
-         )
-         RETURNING *`,
-        [
-          input.userId,
-          totalAmount,
-          currency,
-          txHash,
-          JSON.stringify({
-            eventType: input.eventType,
-            referralId: input.referralId,
-            tierLevel: tier.tierLevel,
-            multiplier,
-            baseReward,
-            ...(input.metadata || {}),
-          }),
-        ]
-      );
-
-      // Update referral record if linked
-      if (input.referralId) {
-        await pool.query(
-          `UPDATE referrals 
-           SET status = 'rewarded', reward_paid = true, reward_paid_at = NOW(), 
-               reward_amount = $1, reward_currency = $2, reward_transaction_hash = $3
-           WHERE id = $4`,
-          [totalAmount, currency, txHash, input.referralId]
+      const payout = await DatabaseService.withTransaction(async (client) => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [idempotencyKey]);
+        const existing = await client.query(
+          "SELECT * FROM reward_payouts WHERE metadata->>'idempotencyKey' = $1 LIMIT 1",
+          [idempotencyKey],
         );
-      }
+        if (existing.rows[0]) return existing.rows[0];
+
+        const { rows } = await client.query(
+          `INSERT INTO reward_payouts
+           (affiliate_id, payout_type, amount, currency, status, payment_method, transaction_hash, completed_at, metadata)
+           VALUES (
+             COALESCE((SELECT id FROM affiliate_profiles WHERE user_id = $1 LIMIT 1), gen_random_uuid()),
+             'referral', $2, $3, 'completed', 'stellar', $4, NOW(), $5
+           )
+           RETURNING *`,
+          [
+            input.userId,
+            totalAmount,
+            currency,
+            txHash,
+            JSON.stringify({
+              ...(input.metadata || {}),
+              idempotencyKey,
+              eventType: input.eventType,
+              referenceId: idempotencyReference,
+              referralId: input.referralId,
+              tierLevel: tier.tierLevel,
+              multiplier,
+              baseReward,
+            }),
+          ],
+        );
+
+        if (input.referralId) {
+          await client.query(
+            `UPDATE referrals
+             SET status = 'rewarded', reward_paid = true, reward_paid_at = NOW(),
+                 reward_amount = $1, reward_currency = $2, reward_transaction_hash = $3
+             WHERE id = $4`,
+            [totalAmount, currency, txHash, input.referralId],
+          );
+        }
+
+        return rows[0];
+      });
 
       logger.info("Reward distributed successfully", {
         userId: input.userId,
@@ -264,8 +275,8 @@ export class RewardsService {
         currency,
         multiplier,
         totalAwarded: totalAmount,
-        stellarTransactionHash: txHash,
-        status: "completed",
+        stellarTransactionHash: payout?.transaction_hash || txHash,
+        status: payout?.status || "completed",
       };
     } catch (error) {
       logger.error("Failed to distribute reward", { input, error });
