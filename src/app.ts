@@ -39,6 +39,7 @@ import {
   memoryMonitorMiddleware,
   startMemoryMonitoring,
 } from "./middleware/memory-monitor.middleware";
+import { createRegionMiddleware } from "./middleware/region-routing.middleware";
 
 const app: Application = express();
 const { apiVersion } = config.server;
@@ -73,6 +74,11 @@ app.use(i18nMiddleware);
 
 // Tenant resolution middleware (resolves tenant from hostname)
 app.use(tenantMiddleware as any);
+
+// Region-aware routing (enabled only for multi-region deployments)
+if (process.env.MULTI_REGION_ENABLED === "true") {
+  app.use(createRegionMiddleware());
+}
 
 // Content-Type validation for POST/PUT/PATCH — must run before the body
 // parsers so it can inspect the raw header rather than the parsed body.

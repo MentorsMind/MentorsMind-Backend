@@ -107,6 +107,31 @@ function stripSensitiveFields(obj: Record<string, any>): Record<string, any> {
   return safe;
 }
 
+async function collectAuditLogs(userId: string): Promise<any[]> {
+  const pageSize = 1000;
+  let offset = 0;
+  const allRows: any[] = [];
+
+  for (;;) {
+    const result = await pool.query(
+      `SELECT *
+       FROM audit_logs
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT $2 OFFSET $3`,
+      [userId, pageSize, offset],
+    );
+
+    allRows.push(...result.rows);
+    if (result.rows.length < pageSize) {
+      break;
+    }
+    offset += result.rows.length;
+  }
+
+  return allRows;
+}
+
 async function collectData(userId: string): Promise<ExportData> {
   const [profile, bookings, payments, messages, reviews, notes, auditLogs] =
     await Promise.all([
@@ -132,9 +157,7 @@ async function collectData(userId: string): Promise<ExportData> {
         .query("SELECT * FROM session_notes WHERE author_id = $1", [userId])
         .catch(() => ({ rows: [] }))  // table may not exist in all envs
         .then((r) => r.rows),
-      pool
-        .query("SELECT * FROM audit_logs WHERE user_id = $1 LIMIT 1000", [userId])
-        .then((r) => r.rows),
+      collectAuditLogs(userId),
     ]);
 
   return {

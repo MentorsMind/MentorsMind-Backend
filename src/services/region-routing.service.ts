@@ -85,9 +85,21 @@ class RegionHealthMonitor extends EventEmitter {
     }
   }
 
+  private healthCheckTimer?: NodeJS.Timeout;
+
   private startHealthChecks() {
     const checkInterval = regionConfig.failover.healthCheckIntervalMs;
-    setInterval(() => this.performHealthChecks(), checkInterval);
+    this.healthCheckTimer = setInterval(() => {
+      void this.performHealthChecks();
+    }, checkInterval);
+    this.healthCheckTimer.unref();
+  }
+
+  public stopHealthChecks() {
+    if (this.healthCheckTimer) {
+      clearInterval(this.healthCheckTimer);
+      this.healthCheckTimer = undefined;
+    }
   }
 
   private async performHealthChecks() {
@@ -286,6 +298,7 @@ class SessionAffinityManager {
 class RegionRoutingService extends EventEmitter {
   private healthMonitor: RegionHealthMonitor;
   private affinityManager: SessionAffinityManager;
+  private affinityCleanupTimer?: NodeJS.Timeout;
 
   constructor() {
     super();
@@ -293,7 +306,11 @@ class RegionRoutingService extends EventEmitter {
     this.affinityManager = new SessionAffinityManager();
 
     // Cleanup expired affinity entries periodically
-    setInterval(() => this.affinityManager.clearExpired(), 60000);
+    this.affinityCleanupTimer = setInterval(
+      () => this.affinityManager.clearExpired(),
+      60000,
+    );
+    this.affinityCleanupTimer.unref();
 
     // Forward health events
     this.healthMonitor.on("region:healthy", (regionId) => {
@@ -303,6 +320,14 @@ class RegionRoutingService extends EventEmitter {
     this.healthMonitor.on("region:unhealthy", (regionId) => {
       this.emit("region:failed", regionId);
     });
+  }
+
+  public stop(): void {
+    if (this.affinityCleanupTimer) {
+      clearInterval(this.affinityCleanupTimer);
+      this.affinityCleanupTimer = undefined;
+    }
+    this.healthMonitor.stopHealthChecks();
   }
 
   /**

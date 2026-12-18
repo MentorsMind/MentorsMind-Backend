@@ -41,8 +41,8 @@ The pool monitor runs every 15 seconds and logs a warning when utilization cross
 
 ```bash
 # Single level (100 concurrent, 3 iterations)
-npx ts-node src/scripts/load-test-db.ts 100 3
+npx ts-node scripts/load-test-db.ts 100 3
 
 # Full suite: 100, 500, 1000 concurrent
-npx ts-node src/scripts/load-test-db.ts --suite
+npx ts-node scripts/load-test-db.ts --suite
 ```
