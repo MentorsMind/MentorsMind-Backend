@@ -137,6 +137,10 @@ const CATEGORY_LIMITS: Record<EndpointCategory, { max: number; windowMs: number 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 export class RateLimiterService {
+  static stop(): void {
+    stopRateLimiterCleanup();
+  }
+
   /**
    * Check and record a hit for the given key using a sliding window.
    * Uses Redis, falls back to in-memory if Redis fails.

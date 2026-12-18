@@ -174,6 +174,10 @@ function withCacheSpan<T>(
 // ─── Public Service ───────────────────────────────────────────────────────────
 
 export class CacheService {
+  static stop(): void {
+    stopCacheServiceMemoryEviction();
+  }
+
   /** Get a cached value, returns null on miss */
   static async get<T>(key: string): Promise<T | null> {
     try {
