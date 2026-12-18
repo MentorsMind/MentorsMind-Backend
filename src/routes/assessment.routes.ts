@@ -1,13 +1,46 @@
-import { Router } from "express";
+import { Router, Response } from "express";
+import { z } from "zod";
 import {
   authenticate,
   AuthenticatedRequest,
 } from "../middleware/auth.middleware";
+import { validate } from "../middleware/validation.middleware";
 import { AssessmentService } from "../services/assessment.service";
 import { asyncHandler } from "../utils/asyncHandler.utils";
-import { Response } from "express";
 
 const router = Router();
+
+const createAssessmentSchema = z.object({
+  body: z.object({
+    title: z.string().min(1),
+    skill: z.string().min(1),
+    difficulty: z.enum(["beginner", "intermediate", "advanced"]),
+    questions: z.array(z.any()),
+    time_limit: z.number().int().positive().optional(),
+    passing_score: z.number().int().optional(),
+    adaptive_enabled: z.boolean().optional(),
+  }),
+});
+
+const submitAssessmentSchema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+  }),
+  body: z.object({
+    answers: z.array(
+      z.object({
+        questionId: z.string().min(1),
+        selectedOption: z.number().int(),
+      }),
+    ),
+  }),
+});
+
+const nextQuestionSchema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+  }),
+});
 
 /**
  * @swagger
@@ -74,6 +107,7 @@ router.get(
 router.post(
   "/",
   authenticate,
+  validate(createAssessmentSchema),
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const assessment = await AssessmentService.createAssessment({
       ...req.body,
@@ -146,6 +180,7 @@ router.get(
 router.post(
   "/:id/submit",
   authenticate,
+  validate(submitAssessmentSchema),
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const result = await AssessmentService.submitAssessment({
       user_id: req.user!.userId,
@@ -223,6 +258,7 @@ router.get(
 router.post(
   "/:id/next-question",
   authenticate,
+  validate(nextQuestionSchema),
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const result = await (AssessmentService as any).getNextQuestion(
       req.params.id as string,

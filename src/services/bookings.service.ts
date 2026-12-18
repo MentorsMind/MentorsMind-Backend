@@ -225,8 +225,10 @@ export const BookingsService = {
           throw createError(ErrorCode.BOOKING_MENTOR_PROFILE_NOT_FOUND, 404);
         }
         const hourlyRate = mentorProfile.hourly_rate;
-        const amount = formatCurrencyAmount(
-          (data.durationMinutes / 60) * hourlyRate,
+        const { calculateDurationAmount } = await import("../utils/currency");
+        const amount = calculateDurationAmount(
+          hourlyRate,
+          data.durationMinutes,
           "XLM",
         );
 
@@ -728,19 +730,15 @@ export const BookingsService = {
     ) {
       const metadata = await getBookingEscrowMetadata(bookingId);
       if (metadata.escrow_id) {
+        const { calculatePercentageAmount } = await import("../utils/currency");
         const refundResult = await SorobanEscrowService.refund({
           escrowId: metadata.escrow_id,
           refundedBy: userId,
           contractAddress: metadata.escrow_contract_address || undefined,
           amount: refundInfo.eligible
-            ? formatCurrencyAmount(
-                fromMinorUnits(
-                  Math.round(
-                    toMinorUnits(booking.amount, booking.currency) *
-                      (refundInfo.refundPercentage / 100),
-                  ),
-                  booking.currency,
-                ),
+            ? calculatePercentageAmount(
+                booking.amount,
+                refundInfo.refundPercentage,
                 booking.currency,
               )
             : undefined,

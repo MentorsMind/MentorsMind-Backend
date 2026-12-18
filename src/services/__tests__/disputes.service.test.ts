@@ -49,6 +49,40 @@ describe('DisputeService', () => {
       expect(AuditLogModel.create).toHaveBeenCalled();
     });
 
+    it('persists the request IP address and user-agent in the audit log', async () => {
+      (pool.query as jest.Mock).mockResolvedValue({
+        rows: [{ mentor_id: 'mentor-1', mentee_id: 'mentee-1' }]
+      });
+      const clientQuery = jest.fn().mockResolvedValue({
+        rows: [{ id: 'dispute-1', status: 'open' }]
+      });
+      (DatabaseService.withTransaction as jest.Mock).mockImplementationOnce(async (callback) =>
+        callback({ query: clientQuery }),
+      );
+
+      await DisputeService.openDispute(
+        'session-1',
+        'mentee-1',
+        'quality',
+        'test reason',
+        '192.0.2.10',
+        'Test client',
+      );
+
+      const auditInsert = clientQuery.mock.calls.find(([sql]) =>
+        typeof sql === 'string' && sql.includes('INSERT INTO audit_logs'),
+      );
+      expect(auditInsert[0]).toContain('$5, $6');
+      expect(auditInsert[1]).toEqual([
+        'Dispute opened for session session-1',
+        'mentee-1',
+        'dispute-1',
+        JSON.stringify({ reason: 'test reason', type: 'quality' }),
+        '192.0.2.10',
+        'Test client',
+      ]);
+    });
+
     it('throws 409 conflict if an open dispute already exists for the session', async () => {
       (pool.query as jest.Mock).mockResolvedValue({
         rows: [{ mentor_id: 'mentor-1', mentee_id: 'mentee-1', escrow_id: 'escrow-1' }]

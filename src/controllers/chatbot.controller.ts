@@ -1,20 +1,8 @@
 import { Request, Response } from "express";
-import { z } from "zod";
 import { chatbotService, UserProfile } from "../services/chatbot.service";
 import { createError } from "../middleware/errorHandler";
 import { ErrorCode } from "../errors/error-codes";
-
-const ChatRequestSchema = z.object({
-  message: z.string().min(1),
-  userProfile: z
-    .object({
-      name: z.string().default("User"),
-      role: z.enum(["mentor", "mentee"]).default("mentee"),
-      language: z.string().optional(),
-    })
-    .partial()
-    .optional(),
-});
+import { chatbotRequestSchema } from "../validators/schemas/chatbot.schemas";
 
 export const ChatbotController = {
   async chat(req: Request, res: Response): Promise<void> {
@@ -23,7 +11,7 @@ export const ChatbotController = {
       throw createError(ErrorCode.AUTH_REQUIRED, 401);
     }
 
-    const body = ChatRequestSchema.parse(req.body);
+    const body = chatbotRequestSchema.shape.body.parse(req.body);
     const userProfile: UserProfile = {
       id: userId,
       name: body.userProfile?.name || req.user?.email || "User",

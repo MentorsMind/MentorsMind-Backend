@@ -2,6 +2,11 @@ import { Router } from "express";
 import { authenticate } from "../middleware/auth.middleware";
 import { asyncHandler } from "../utils/asyncHandler.utils";
 import { RecommendationController } from "../controllers/recommendation.controller";
+import { validate } from "../middleware/validation.middleware";
+import {
+  recommendationClickSchema,
+  recommendationDismissSchema,
+} from "../validators/schemas/recommendations.schemas";
 
 const router = Router();
 
@@ -104,6 +109,7 @@ router.get(
  */
 router.post(
   "/mentors/:mentorId/click",
+  validate(recommendationClickSchema),
   asyncHandler(RecommendationController.logRecommendationClick),
 );
 
@@ -130,6 +136,7 @@ router.post(
  */
 router.post(
   "/dismiss/:mentorId",
+  validate(recommendationDismissSchema),
   asyncHandler(RecommendationController.dismissMentor),
 );
 

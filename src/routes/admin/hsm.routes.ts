@@ -18,12 +18,13 @@ import { Router, type Request, type Response } from "express";
 import { asyncHandler } from "../../utils/asyncHandler.utils";
 import { authenticate } from "../../middleware/auth.middleware";
 import { requireRole } from "../../middleware/rbac.middleware";
-import { stepUpAuth } from "../../middleware/step-up-auth.middleware";
+import { validate } from "../../middleware/validation.middleware";
 import { ResponseUtil } from "../../utils/response.utils";
 import { logger } from "../../utils/logger.utils";
 import keyManagementService, {
   type ManagedKeyPurpose,
 } from "../../services/key-management.service";
+import { rotateManagedKeySchema } from "../../validators/schemas/admin.schemas";
 
 const router = Router();
 
@@ -101,25 +102,10 @@ router.get(
  */
 router.post(
   "/keys/rotate/:purpose",
-  stepUpAuth,
+  validate(rotateManagedKeySchema, 422),
   asyncHandler(async (req: Request, res: Response) => {
     const purpose = req.params.purpose as ManagedKeyPurpose;
     const reEncrypt = req.body?.reEncrypt === true;
-
-    const VALID_PURPOSES: ManagedKeyPurpose[] = [
-      "pii",
-      "api-keys",
-      "webhook-secrets",
-      "oauth-tokens",
-      "jwt-signing",
-      "document-signing",
-      "backup",
-      "custom",
-    ];
-
-    if (!VALID_PURPOSES.includes(purpose)) {
-      return ResponseUtil.error(res, `Invalid key purpose: ${purpose}`, 400);
-    }
 
     logger.warn(
       { purpose, reEncrypt, adminId: (req as any).user?.id },

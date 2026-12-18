@@ -32,6 +32,9 @@ export interface RecordAccessRiskPayload {
   resource?: string | null;
 }
 
+const ACCESS_RISK_COLUMNS =
+  "id, user_id, ip_address, user_agent, device_fingerprint, risk_score, decision, resource, created_at";
+
 export const AccessRiskModel = {
   /** Insert a new risk-assessment record. */
   async record(entry: RecordAccessRiskPayload): Promise<AccessRiskLogEntry> {
@@ -59,7 +62,7 @@ export const AccessRiskModel = {
     windowMinutes: number,
   ): Promise<AccessRiskLogEntry[]> {
     const { rows } = await pool.query<AccessRiskLogEntry>(
-      `SELECT * FROM access_risk_log
+      `SELECT ${ACCESS_RISK_COLUMNS} FROM access_risk_log
        WHERE user_id = $1
          AND created_at >= NOW() - ($2 || ' minutes')::interval
        ORDER BY created_at DESC`,

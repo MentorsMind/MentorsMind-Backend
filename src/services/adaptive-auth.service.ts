@@ -524,28 +524,57 @@ export const AdaptiveAuthService = {
     userId: string
   ): Promise<{ success: boolean; reason: string }> {
     switch (type) {
-      case 'mfa':
+      case 'mfa': {
         const { MfaService } = await import('./mfa.service');
+        // Determine MFA method from response; default to TOTP
+        const mfaMethod: 'totp' | 'sms' | 'email' | 'webauthn' =
+          response.method ?? 'totp';
         try {
           const result = await MfaService.verifyChallenge({
             userId,
-            method: 'totp',
-            payload: response.token
+            method: mfaMethod,
+            payload: response,
           });
-          return { success: result.valid, reason: result.valid ? 'MFA verified' : result.error || 'Invalid MFA token' };
+          return {
+            success: result.valid,
+            reason: result.valid ? 'MFA verified' : (result.error || 'Invalid MFA token'),
+          };
         } catch (error) {
           return { success: false, reason: 'MFA verification failed' };
         }
+      }
 
-      case 'email_verification':
-        // Verify email verification code
-        const emailVerificationResult = await this.verifyEmailCode(userId, response.code);
-        return emailVerificationResult;
+      case 'email_verification': {
+        // Delegate to the real email OTP flow via MfaService
+        const { MfaService: MfaServiceEmail } = await import('./mfa.service');
+        const emailResult = await MfaServiceEmail.verifyChallenge({
+          userId,
+          method: 'email',
+          payload: { code: response.code },
+        });
+        return {
+          success: emailResult.valid,
+          reason: emailResult.valid
+            ? 'Email verified successfully'
+            : (emailResult.error || 'Invalid or expired email verification code'),
+        };
+      }
 
-      case 'sms_verification':
-        // Verify SMS code
-        const smsVerificationResult = await this.verifySmsCode(userId, response.code);
-        return smsVerificationResult;
+      case 'sms_verification': {
+        // Delegate to the real SMS OTP flow via MfaService
+        const { MfaService: MfaServiceSms } = await import('./mfa.service');
+        const smsResult = await MfaServiceSms.verifyChallenge({
+          userId,
+          method: 'sms',
+          payload: { code: response.code },
+        });
+        return {
+          success: smsResult.valid,
+          reason: smsResult.valid
+            ? 'SMS verified successfully'
+            : (smsResult.error || 'Invalid or expired SMS verification code'),
+        };
+      }
 
       case 'device_confirmation':
         // Store device as trusted
@@ -826,61 +855,45 @@ export const AdaptiveAuthService = {
 
   // Placeholder methods for challenge verification (to be implemented based on your existing services)
   /**
-   * Verify email confirmation code from user
+   * Verify email confirmation code from user.
+   * Delegates to MfaService.verifyChallenge (email method) which uses
+   * SmsService.verifyAndConsumeOtp under the hood — codes are single-use
+   * (marked used=TRUE in mfa_otp_codes) and expire per the stored expires_at.
    */
   async verifyEmailCode(userId: string, code: string): Promise<{ success: boolean; reason: string }> {
-    // Query the database for pending email verifications
-    const { rows } = await pool.query(`
-      SELECT id, expires_at, verified_at FROM email_verifications
-      WHERE user_id = $1 AND code = $2 AND verified_at IS NULL
-    `, [userId, code]);
-
-    if (rows.length === 0) {
-      return { success: false, reason: 'Invalid or expired email verification code' };
-    }
-
-    const verification = rows[0];
-
-    // Check if code has expired (24 hour validity)
-    if (new Date() > verification.expires_at) {
-      return { success: false, reason: 'Email verification code has expired' };
-    }
-
-    // Mark as verified
-    await pool.query(`
-      UPDATE email_verifications SET verified_at = NOW() WHERE id = $1
-    `, [verification.id]);
-
-    return { success: true, reason: 'Email verified successfully' };
+    const { MfaService } = await import('./mfa.service');
+    const result = await MfaService.verifyChallenge({
+      userId,
+      method: 'email',
+      payload: { code },
+    });
+    return {
+      success: result.valid,
+      reason: result.valid
+        ? 'Email verified successfully'
+        : (result.error || 'Invalid or expired email verification code'),
+    };
   },
 
   /**
-   * Verify SMS confirmation code from user
+   * Verify SMS confirmation code from user.
+   * Delegates to MfaService.verifyChallenge (sms method) which uses
+   * SmsService.verifyAndConsumeOtp — codes are single-use and expire per
+   * the stored expires_at.
    */
   async verifySmsCode(userId: string, code: string): Promise<{ success: boolean; reason: string }> {
-    // Query the database for pending SMS verifications
-    const { rows } = await pool.query(`
-      SELECT id, expires_at, verified_at FROM sms_verifications
-      WHERE user_id = $1 AND code = $2 AND verified_at IS NULL
-    `, [userId, code]);
-
-    if (rows.length === 0) {
-      return { success: false, reason: 'Invalid or expired SMS verification code' };
-    }
-
-    const verification = rows[0];
-
-    // Check if code has expired (10 minute validity)
-    if (new Date() > verification.expires_at) {
-      return { success: false, reason: 'SMS verification code has expired' };
-    }
-
-    // Mark as verified
-    await pool.query(`
-      UPDATE sms_verifications SET verified_at = NOW() WHERE id = $1
-    `, [verification.id]);
-
-    return { success: true, reason: 'SMS verified successfully' };
+    const { MfaService } = await import('./mfa.service');
+    const result = await MfaService.verifyChallenge({
+      userId,
+      method: 'sms',
+      payload: { code },
+    });
+    return {
+      success: result.valid,
+      reason: result.valid
+        ? 'SMS verified successfully'
+        : (result.error || 'Invalid or expired SMS verification code'),
+    };
   },
 
   /**

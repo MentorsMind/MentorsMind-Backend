@@ -1,8 +1,13 @@
 import { Router } from "express";
 import { ProgressController } from "../controllers/progress.controller";
 import { authenticate as authenticateToken } from "../middleware/auth.middleware";
-import { validationMiddleware as validateRequest } from "../middleware/validation.middleware";
+import { validate, validationMiddleware as validateRequest } from "../middleware/validation.middleware";
 import { body, param } from "express-validator";
+import {
+  completeMilestoneSchema,
+  updateEnrollmentStatusSchema,
+  updateMilestoneProgressSchema,
+} from "../validators/schemas/progress-sync-transcription.schemas";
 
 const router = Router();
 
@@ -127,14 +132,7 @@ router.get(
  */
 router.patch(
   "/enrollments/:enrollmentId/status",
-  [
-    ...validateEnrollmentId,
-    body("status")
-      .isIn(["active", "paused", "completed", "cancelled"])
-      .withMessage("Invalid status"),
-    body("reason").optional().isString().withMessage("Reason must be a string"),
-    validateRequest,
-  ],
+  validate(updateEnrollmentStatusSchema),
   ProgressController.updateEnrollmentStatus,
 );
 
@@ -210,16 +208,7 @@ router.patch(
  */
 router.post(
   "/enrollments/:enrollmentId/milestones/:milestoneId/complete",
-  [
-    ...validateEnrollmentId,
-    ...validateMilestoneId,
-    body("completionData")
-      .optional()
-      .isObject()
-      .withMessage("Completion data must be an object"),
-    body("notes").optional().isString().withMessage("Notes must be a string"),
-    validateRequest,
-  ],
+  validate(completeMilestoneSchema),
   ProgressController.completeMilestone,
 );
 
@@ -276,18 +265,7 @@ router.post(
  */
 router.patch(
   "/enrollments/:enrollmentId/milestones/:milestoneId/progress",
-  [
-    ...validateEnrollmentId,
-    ...validateMilestoneId,
-    body("progress")
-      .isFloat({ min: 0, max: 100 })
-      .withMessage("Progress must be between 0 and 100"),
-    body("timeSpentMinutes")
-      .optional()
-      .isInt({ min: 0 })
-      .withMessage("Time spent must be a positive integer"),
-    validateRequest,
-  ],
+  validate(updateMilestoneProgressSchema),
   ProgressController.updateMilestoneProgress,
 );
 

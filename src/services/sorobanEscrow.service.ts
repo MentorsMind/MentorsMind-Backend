@@ -423,6 +423,10 @@ class SorobanEscrowServiceImpl {
         ),
       )
         .then((stop) => {
+          if (!this.monitoringStarted) {
+            stop();
+            return;
+          }
           this.stopStream = stop;
           logger.info('Soroban escrow stream monitoring started', {
             contractAddress,
@@ -434,7 +438,9 @@ class SorobanEscrowServiceImpl {
           });
         })
         .finally(() => {
-          this.startPendingEscrowPolling();
+          if (this.monitoringStarted) {
+            this.startPendingEscrowPolling();
+          }
         });
 
       return;
@@ -469,6 +475,7 @@ class SorobanEscrowServiceImpl {
         });
       });
     }, SOROBAN_POLL_INTERVAL_MS);
+    this.pollTimer.unref();
 
     this.syncPendingEscrows().catch((error) => {
       logger.warn('Initial Soroban escrow sync failed', {

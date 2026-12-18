@@ -13,9 +13,11 @@
  */
 import { Router } from "express";
 import authRoutes from "../auth.routes";
+import mobileRoutes from "../mobile.routes";
 import usersRoutes from "../users.routes";
 import exportRoutes from "../export.routes";
 import adminRoutes from "../admin.routes";
+import databaseMaintenanceRoutes from "../admin/database-maintenance.routes";
 import moderationRoutes from "../moderation.routes";
 import bookingsRoutes from "../bookings.routes";
 import mentorsRoutes from "../mentors.routes";
@@ -65,6 +67,7 @@ import gamificationRoutes from "../gamification.routes";
 import leaderboardRoutes from "../leaderboard.routes";
 import cspReportRoutes from "../csp-report.routes";
 import stakingRoutes from "../staking.routes";
+import groupSessionsRoutes from "../group-sessions.routes";
 
 import { BookingsService } from "../../services/bookings.service";
 import { logger } from "../../utils/logger.utils";
@@ -103,6 +106,7 @@ router.use("/admin", adminAllowlistMiddleware);
 router.use("/admin", adminRoutes);
 router.use("/admin/bulk", adminBulkRoutes);
 router.use("/admin/moderation", moderationRoutes);
+router.use("/admin/database-maintenance", databaseMaintenanceRoutes);
 
 router.use("/bookings", bookingsRoutes);
 router.use("/mentors", mentorsRoutes);
@@ -179,6 +183,7 @@ router.use("/tax", taxRoutes);
 
 // Staking integration (issue #995)
 router.use("/staking", stakingRoutes);
+router.use("/group-sessions", groupSessionsRoutes);
 
 // Inbound provider webhooks (issue #979) â€” unauthenticated, signature-verified
 router.use("/webhooks/email", emailWebhookRoutes);
@@ -194,6 +199,8 @@ router.use("/leaderboard", leaderboardRoutes);
 
 // CSP violation reports are unauthenticated browser callbacks.
 router.use("/csp-report", cspReportRoutes);
+
+router.use("/mobile", mobileRoutes);
 
 export default router;
 

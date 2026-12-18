@@ -29,6 +29,12 @@ export const applyRecommendationSchema = z.object({
   }),
 });
 
+export const evaluateExperimentSchema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+  }),
+});
+
 export const getMarketDemandSchema = z.object({
   query: z.object({
     skill: z.string().max(100).optional(),

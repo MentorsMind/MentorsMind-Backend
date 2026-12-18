@@ -17,6 +17,8 @@ import { asyncHandler } from "../utils/asyncHandler.utils";
 import { adminAllowlistMiddleware as _adminAllowlistMiddleware } from "../middleware/ipFilter.middleware";
 import { auditLogMiddleware } from "../middleware/audit-log.middleware";
 import { AuditAction } from "../utils/log-formatter.utils";
+import { zeroTrust } from "../middleware/zero-trust.middleware";
+import { RESOURCE_SENSITIVITY } from "../config/security-policies";
 import {
   rejectVerificationSchema,
   requestMoreInfoSchema,
@@ -63,6 +65,11 @@ const router = Router();
 
 router.use(authenticate);
 router.use(requireAdmin);
+// Zero-trust continuous risk evaluation for all admin routes.
+// Every request is scored; MEDIUM risk demands step-up MFA, HIGH/CRITICAL is
+// denied. All admin operations are CRITICAL sensitivity (key rotation, user
+// management, security config) so this is the correct tier for the whole router.
+router.use(zeroTrust(RESOURCE_SENSITIVITY.CRITICAL));
 // adminAllowlistMiddleware is now applied globally in v1/index.ts for /admin/*
 
 router.post(

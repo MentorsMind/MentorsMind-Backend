@@ -7,7 +7,13 @@ import { logger } from '../utils/logger.utils';
 import { validationConfig } from '../config/validation.config';
 import { detectAndLogSqlInjection } from '../utils/sanitization.utils';
 
-const handleValidationError = (error: unknown, req: Request, res: Response, next: NextFunction) => {
+const handleValidationError = (
+  error: unknown,
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  statusCode: number = 400
+) => {
   if (error instanceof ZodError) {
     const validationErrors: ValidationError[] = error.issues.map((err: any) => ({
       field: err.path.join('.'),
@@ -23,13 +29,13 @@ const handleValidationError = (error: unknown, req: Request, res: Response, next
       });
     }
 
-    ResponseUtil.validationError(res, validationErrors);
+    ResponseUtil.validationError(res, validationErrors, 'Validation failed', statusCode);
     return;
   }
   next(error);
 };
 
-export const validate = (schema: ZodSchema) => {
+export const validate = (schema: ZodSchema, statusCode: number = 400) => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (validationConfig.logging.logSuspicious) {
@@ -44,7 +50,7 @@ export const validate = (schema: ZodSchema) => {
       });
       next();
     } catch (error) {
-      handleValidationError(error, req, res, next);
+      handleValidationError(error, req, res, next, statusCode);
     }
   };
 };

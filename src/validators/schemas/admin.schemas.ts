@@ -24,6 +24,21 @@ export const adminTemplateParamSchema = z.object({
     }),
 });
 
+export const rotateManagedKeySchema = z.object({
+    params: z.object({
+        purpose: z.enum([
+            'pii',
+            'api-keys',
+            'webhook-secrets',
+            'oauth-tokens',
+            'jwt-signing',
+            'document-signing',
+            'backup',
+            'custom',
+        ]),
+    }),
+});
+
 // ---------------------------------------------------------------------------
 // GET /admin/users
 // ---------------------------------------------------------------------------

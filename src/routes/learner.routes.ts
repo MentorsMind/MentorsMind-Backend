@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { LearnerController } from '../controllers/learner.controller';
 import { authenticate } from '../middleware/auth.middleware';
+import { validate } from '../middleware/validation.middleware';
+import { learnerRouteParamsSchema } from '../validators/schemas/learners.schemas';
 
 const router = Router();
 
@@ -13,7 +15,7 @@ router.use(authenticate as any);
  *     summary: Get learner's overall progress summary
  *     tags: [Learners]
  */
-router.get('/progress', LearnerController.getProgress);
+router.get('/progress', validate(learnerRouteParamsSchema), LearnerController.getProgress);
 
 /**
  * @swagger
@@ -22,7 +24,7 @@ router.get('/progress', LearnerController.getProgress);
  *     summary: List active goals with low progress and near deadlines
  *     tags: [Learners]
  */
-router.get('/goals/at-risk', LearnerController.getAtRiskGoals);
+router.get('/goals/at-risk', validate(learnerRouteParamsSchema), LearnerController.getAtRiskGoals);
 
 /**
  * @swagger
@@ -31,7 +33,7 @@ router.get('/goals/at-risk', LearnerController.getAtRiskGoals);
  *     summary: Get goal completion timeline over 12 months
  *     tags: [Learners]
  */
-router.get('/timeline/goals', LearnerController.getGoalCompletionTimeline);
+router.get('/timeline/goals', validate(learnerRouteParamsSchema), LearnerController.getGoalCompletionTimeline);
 
 /**
  * @swagger
@@ -40,6 +42,6 @@ router.get('/timeline/goals', LearnerController.getGoalCompletionTimeline);
  *     summary: Get session activity timeline over 12 months
  *     tags: [Learners]
  */
-router.get('/timeline/sessions', LearnerController.getSessionTimeline);
+router.get('/timeline/sessions', validate(learnerRouteParamsSchema), LearnerController.getSessionTimeline);
 
 export default router;

@@ -109,36 +109,6 @@ export const SessionRecordingController = {
   },
 
   /**
-   * POST /api/v1/recordings/:recordingId/upload
-   * Upload recording data to S3
-   */
-  async uploadRecording(req: AuthenticatedRequest, res: Response) {
-    try {
-      const userId = resolveUserId(req);
-      if (!userId) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      const { recordingId } = req.params as Record<string, string>;
-      
-      // This endpoint would typically handle multipart/form-data uploads
-      // For now, we'll assume the file is passed as a buffer in the body
-      // In production, use multer or similar middleware for file uploads
-      
-      return res.status(501).json({
-        success: false,
-        error: 'File upload not implemented - use streaming upload endpoint',
-      });
-    } catch (error) {
-      logger.error('Error uploading recording:', error);
-      return res.status(500).json({
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to upload recording',
-      });
-    }
-  },
-
-  /**
    * POST /api/v1/recordings/:recordingId/complete
    * Mark recording as complete after processing
    */
