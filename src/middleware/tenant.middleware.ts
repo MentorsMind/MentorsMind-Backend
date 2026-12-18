@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { TenantModel } from '../models/tenant.model';
 import { TenantRecord } from '../types/tenant.types';
 import { TenantContext, ADMIN_BYPASS_TENANT_ID } from '../utils/tenant-context.utils';
+import { logger } from '../utils/logger.utils';
 
 export interface TenantRequest extends Request {
   tenant?: TenantRecord;
@@ -24,7 +25,7 @@ export interface TenantRequest extends Request {
  */
 export const tenantMiddleware = async (
   req: TenantRequest,
-  _res: Response,
+  res: Response,
   next: NextFunction,
 ): Promise<void> => {
   try {
@@ -39,8 +40,13 @@ export const tenantMiddleware = async (
         return;
       }
     }
-  } catch {
-    // Non-fatal: tenant resolution failure should not block requests
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error('Tenant resolution failed', { hostname: req.hostname, error: message });
+    if (process.env.MULTI_TENANT_ENFORCED === 'true') {
+      res.status(503).json({ success: false, error: 'Tenant resolution unavailable.' });
+      return;
+    }
   }
   // No tenant resolved — run without a tenant context (null = no filter).
   TenantContext.run(null, () => next());
