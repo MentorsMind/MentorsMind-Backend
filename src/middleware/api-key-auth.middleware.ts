@@ -123,6 +123,28 @@ export const apiKeyAuth = async (
   next();
 };
 
+export const optionalApiKeyAuth = async (
+  req: ApiKeyAuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  const rawKey = (req.headers["x-api-key"] || "").toString().trim();
+  if (!rawKey) {
+    next();
+    return;
+  }
+
+  // Webhook and Zapier endpoints perform their own X-API-Key authentication.
+  const path = req.originalUrl || req.path || "";
+  if (path.startsWith("/api/v1/webhooks/incoming") || path.startsWith("/api/v1/integrations/zapier")) {
+    next();
+    return;
+  }
+
+  await apiKeyAuth(req, res, next);
+};
+
+
 /** Middleware factory: 403s if the authenticated API key lacks the given scope. */
 export function requireScope(scope: string) {
   return (

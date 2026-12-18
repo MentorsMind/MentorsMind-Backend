@@ -75,8 +75,12 @@ import { adminAllowlistMiddleware } from "../../middleware/ipFilter.middleware";
 import { deprecationMiddleware } from "../../middleware/deprecation.middleware";
 import { initializeDeprecationRegistry } from "../../config/deprecation-registry";
 import { notificationCleanupService } from "../../services/notification-cleanup.service";
+import { optionalApiKeyAuth } from "../../middleware/api-key-auth.middleware";
 
 const router = Router();
+
+// Accept X-API-Key on developer/public API endpoints when provided.
+router.use(optionalApiKeyAuth);
 
 // Populate the deprecation registry consumed by deprecationMiddleware (issue #1096)
 initializeDeprecationRegistry();

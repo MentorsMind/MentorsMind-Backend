@@ -7,6 +7,7 @@ import { MfaController } from "../controllers/mfa.controller";
 import { OAuthController } from "../controllers/oauth.controller";
 import { JwksController } from "../controllers/jwks.controller";
 import { authenticate } from "../middleware/auth.middleware";
+import { sessionValidationMiddleware } from "../middleware/session-validation.middleware";
 import { handleTokenRefresh } from "../middleware/token-refresh.middleware";
 import { asyncHandler } from "../utils/asyncHandler.utils";
 import { loginLockoutCheck } from "../middleware/rate-limit.middleware";
@@ -311,11 +312,13 @@ router.get(
 router.delete(
   "/sessions",
   authenticate,
+  sessionValidationMiddleware,
   asyncHandler(SessionsController.revokeAllSessions),
 );
 router.delete(
   "/sessions/:id",
   authenticate,
+  sessionValidationMiddleware,
   validate(revokeSessionParamSchema),
   asyncHandler(SessionsController.revokeSession),
 );

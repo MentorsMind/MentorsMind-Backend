@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import swaggerJsdoc from "swagger-jsdoc";
 import { swaggerOptions } from "../config/swagger";
+import { createLimiter } from "../middleware/rate-limit.middleware";
 
 const HTTP_METHODS = ["get", "post", "put", "patch", "delete"] as const;
 type HttpMethod = (typeof HTTP_METHODS)[number];
@@ -17,6 +18,18 @@ interface OpenApiOperation {
 }
 
 const router = Router();
+
+const docsRateLimit = createLimiter({
+  profile: {
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    message: "Too many documentation requests, please try again later.",
+    scope: "docs-portal",
+  },
+  keyStrategy: "ip",
+});
+
+router.use(docsRateLimit);
 
 // Lazily build the spec once
 let cachedSpec: Record<string, unknown> | null = null;
