@@ -1,6 +1,7 @@
 import { EnrollmentModel } from "../models/enrollment.model";
 import { LearningPathModel } from "../models/learning-path.model";
 import { ProgressTrackingService } from "./progress-tracking.service";
+import { AchievementService } from "./achievement.service";
 import { CacheService } from "./cache.service";
 import { CacheTTL } from "../utils/cache-key.utils";
 import { logger } from "../utils/logger.utils";
@@ -467,10 +468,15 @@ export const StudentDashboardService = {
    */
   async getStudentAchievements(studentId: string): Promise<Achievement[]> {
     try {
-      // TODO: Implement achievement system
-      // This would fetch achievements from a dedicated achievements table
-
-      return [];
+      const badges = await AchievementService.getUserAchievements(studentId);
+      return badges.map((badge) => ({
+        id: badge.id,
+        type: badge.category === "streak" ? "streak" : "milestone_completed",
+        title: badge.name,
+        description: badge.description,
+        earnedAt: badge.unlockedAt,
+        metadata: { icon: badge.icon, category: badge.category },
+      }));
     } catch (error) {
       logger.error("Failed to get student achievements", {
         studentId,

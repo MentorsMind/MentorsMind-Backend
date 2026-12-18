@@ -8,6 +8,11 @@ import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { MentorsService } from '../services/mentors.service';
 import { ResponseUtil } from '../utils/response.utils';
 import { routeParam } from '../utils/route-params.utils';
+import {
+  ListMentorsQuery,
+  GetMentorSessionsQuery,
+  GetMentorEarningsQuery,
+} from '../validators/schemas/mentors.schemas';
 
 export const MentorsController = {
   /** POST /mentors */
@@ -68,7 +73,8 @@ export const MentorsController = {
 
   /** GET /mentors */
   async listMentors(req: AuthenticatedRequest, res: Response): Promise<void> {
-    const result = await MentorsService.list(req.query as any);
+    const query = req.query as unknown as ListMentorsQuery;
+    const result = await MentorsService.list(query);
     ResponseUtil.success(
       res,
       {
@@ -121,10 +127,8 @@ export const MentorsController = {
 
   /** GET /mentors/:id/sessions */
   async getSessions(req: AuthenticatedRequest, res: Response): Promise<void> {
-    // This endpoint also needs to be migrated to cursor pagination if we want consistency.
-    // However, the Service.getSessions hasn't been updated yet. 
-    // I'll update the Service.getSessions first.
-    const result = await MentorsService.getSessions(routeParam(req.params.id), req.query as any);
+    const query = req.query as unknown as GetMentorSessionsQuery;
+    const result = await MentorsService.getSessions(routeParam(req.params.id), query);
     ResponseUtil.success(res, {
       data: result.sessions,
       next_cursor: result.next_cursor,
@@ -135,7 +139,8 @@ export const MentorsController = {
 
   /** GET /mentors/:id/earnings */
   async getEarnings(req: AuthenticatedRequest, res: Response): Promise<void> {
-    const earnings = await MentorsService.getEarnings(routeParam(req.params.id), req.query as any);
+    const query = req.query as unknown as GetMentorEarningsQuery;
+    const earnings = await MentorsService.getEarnings(routeParam(req.params.id), query);
     ResponseUtil.success(res, earnings, 'Earnings retrieved successfully');
   },
 

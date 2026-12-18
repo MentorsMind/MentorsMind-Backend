@@ -16,6 +16,7 @@ import {
   CompletionCriteria,
 } from "../models/learning-path.model";
 import pool, { db } from "../config/database";
+import { certificateGeneratorService } from "./certificate-generator.service";
 
 export interface CompletionValidation {
   isValid: boolean;
@@ -524,7 +525,7 @@ export const MilestoneCompletionService = {
   },
 
   /**
-   * Generate completion certificate (placeholder for future implementation)
+   * Generate completion certificate for a milestone or full learning path
    */
   async generateCompletionCertificate(
     enrollmentId: string,
@@ -532,16 +533,21 @@ export const MilestoneCompletionService = {
     isPathCompletion: boolean = false,
   ): Promise<boolean> {
     try {
-      // TODO: Implement certificate generation
-      // This would integrate with a certificate generation service
+      const certificate = isPathCompletion
+        ? await certificateGeneratorService.generatePathCertificate(enrollmentId)
+        : await certificateGeneratorService.generateMilestoneCertificate(
+            enrollmentId,
+            milestoneId,
+          );
 
-      logger.info("Certificate generation requested", {
+      logger.info("Completion certificate generated", {
+        certificateId: certificate.id,
         enrollmentId,
         milestoneId,
         isPathCompletion,
       });
 
-      return false; // Not implemented yet
+      return true;
     } catch (error) {
       logger.error("Failed to generate completion certificate", {
         enrollmentId,
