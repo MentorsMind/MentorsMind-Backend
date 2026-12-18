@@ -8,7 +8,7 @@ import {
   extractIpAddress,
 } from "../services/auditLog.service";
 import emailService from "../services/email.service";
-import pool from "../config/database";
+import { ControllerQueryService as pool } from "../services/controller-query.service";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 
