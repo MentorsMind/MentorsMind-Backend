@@ -115,7 +115,10 @@ export class DisputesController {
       });
       res.status(201).json({ data: dispute });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(error?.statusCode ?? 500).json({
+        error: error.message,
+        code: error.code,
+      });
     }
   }
 

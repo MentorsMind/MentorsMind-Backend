@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "../middleware/auth.middleware";
 import { requireRole } from "../middleware/rbac.middleware";
+import { stepUpAuth } from "../middleware/step-up-auth.middleware";
 import { softIdempotency as idempotency } from "../middleware/idempotency.middleware";
 import { EscrowController } from "../controllers/escrow.controller";
 import { validate } from "../middleware/validation.middleware";
@@ -268,6 +269,7 @@ router.get("/:id/status", validate(getEscrowByIdSchema), EscrowController.getEsc
 // POST /escrow/:id/release — release funds to mentor (learner or admin)
 router.post(
   "/:id/release",
+  stepUpAuth,
   validate(releaseEscrowSchema),
   idempotency,
   EscrowController.releaseEscrow,
@@ -325,6 +327,7 @@ router.post(
 router.post(
   "/:id/refund",
   requireRole("admin"),
+  stepUpAuth,
   validate(refundEscrowSchema),
   idempotency,
   EscrowController.refundEscrow,

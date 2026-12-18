@@ -36,6 +36,9 @@ export class DisputeService {
     ]);
     const booking = bookingRows[0];
     if (!booking) throw createError(ErrorCode.DISPUTE_SESSION_NOT_FOUND, 404);
+    if (filedById !== booking.mentor_id && filedById !== booking.mentee_id) {
+      throw createError(ErrorCode.FORBIDDEN, 403);
+    }
 
     // Uniqueness check: verify no active/open dispute already exists for this booking before cancelling escrow
     const existingDispute = await DisputeModel.findOpenBySessionId(sessionId);

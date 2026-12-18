@@ -180,6 +180,20 @@ async function anonymizeAuditLogsIfPresent(
 }
 
 export const accountDeletionService = {
+  async getDeletionRequestById(
+    requestId: string,
+  ): Promise<DeletionRequestRow | null> {
+    const { rows } = await pool.query<DeletionRequestRow>(
+      `SELECT id, email, full_name, deletion_requested_at,
+              deletion_scheduled_for, deletion_completed_at
+         FROM users
+        WHERE id = $1
+        LIMIT 1`,
+      [requestId],
+    );
+    return rows[0] ?? null;
+  },
+
   async requestDeletion(userId: string): Promise<DeletionRequestRow> {
     const { rows } = await pool.query<DeletionRequestRow>(
       `UPDATE users

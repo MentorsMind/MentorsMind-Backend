@@ -1,4 +1,4 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { accountDeletionService } from '../services/accountDeletion.service';
 
@@ -30,12 +30,20 @@ export async function requestAccountDeletion(req: AuthenticatedRequest, res: Res
  * GET /api/v1/account/deletion-status/:requestId
  * Returns the current status of a deletion request.
  */
-export async function getDeletionStatus(req: Request, res: Response, next: NextFunction) {
+export async function getDeletionStatus(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
+    const user = req.user;
+    if (!user?.id) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
     const { requestId } = req.params;
     const row = await (accountDeletionService as any).getDeletionRequestById(requestId);
     if (!row) {
       return res.status(404).json({ error: 'Deletion request not found' });
+    }
+    if (user.role !== 'admin' && user.id !== row.id) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     const status = row.deletion_completed_at
       ? 'completed'

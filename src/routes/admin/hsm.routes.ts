@@ -131,6 +131,7 @@ router.post(
  */
 router.post(
   "/keys/rotate-all",
+  stepUpAuth,
   asyncHandler(async (req: Request, res: Response) => {
     logger.warn(
       { adminId: (req as any).user?.id },
@@ -160,6 +161,7 @@ router.post(
  */
 router.post(
   "/keys/escrow",
+  stepUpAuth,
   asyncHandler(async (req: Request, res: Response) => {
     logger.warn(
       { adminId: (req as any).user?.id },

@@ -24,11 +24,6 @@ export const stepUpAuth = async (
     return;
   }
 
-  if (user.mfaVerified) {
-    next();
-    return;
-  }
-
   const code = getCodeFromRequest(req);
   if (!code) {
     res.status(428).json({

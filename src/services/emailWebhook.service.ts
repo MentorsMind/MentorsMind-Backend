@@ -2,7 +2,7 @@
 import config from '../config';
 import { NotificationDeliveryTrackingModel, DeliveryStatus } from '../models/notification-delivery-tracking.model';
 import { WebhookIdempotencyService } from './webhook-idempotency.service';
-import { Logger, logger } from "../utils/logger.utils";
+import { logger } from "../utils/logger.utils";
 
 export interface SendGridEvent {
   event: string;
@@ -64,7 +64,8 @@ export const EmailWebhookService = {
     timestamp: string,
   ): boolean {
     const secret = config.email.webhookSecret;
-    if (!secret) return true; // skip verification if not configured
+    if (!/^[\da-f]{64}$/i.test(signature) || !timestamp.trim()) return false;
+    if (!secret) return config.isTest;
 
     const data = timestamp + payload;
     const expected = crypto
@@ -72,7 +73,7 @@ export const EmailWebhookService = {
       .update(data)
       .digest('hex');
 
-    return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+    return crypto.timingSafeEqual(Buffer.from(signature, 'hex'), Buffer.from(expected, 'hex'));
   },
 
   /**
@@ -85,7 +86,8 @@ export const EmailWebhookService = {
     signature: string,
   ): boolean {
     const secret = config.email.webhookSecret;
-    if (!secret) return true;
+    if (!timestamp.trim() || !token.trim() || !/^[\da-f]{64}$/i.test(signature)) return false;
+    if (!secret) return config.isTest;
 
     const data = timestamp + token;
     const expected = crypto
@@ -93,7 +95,7 @@ export const EmailWebhookService = {
       .update(data)
       .digest('hex');
 
-    return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+    return crypto.timingSafeEqual(Buffer.from(signature, 'hex'), Buffer.from(expected, 'hex'));
   },
 
   /**

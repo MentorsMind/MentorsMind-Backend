@@ -15,14 +15,9 @@ import {
 import { idParamSchema } from "../validators/schemas/common.schemas";
 import { RecommendationController } from "../controllers/recommendation.controller";
 import { MAX_AVATAR_SIZE_BYTES } from "../services/upload.service";
-import {
-  cleanupUploadedFile,
-  createFileUpload,
-} from "../middleware/file-upload.middleware";
-
-const requireUserOwnerOrAdmin = requireOwnerOrAdmin((req) =>
-  typeof req.params.id === "string" ? req.params.id : undefined,
-);
+import { createImageUploadMiddleware } from "../middleware/image-upload.middleware";
+import { noCacheMiddleware } from "../middleware/no-cache.middleware";
+import { getDeletionStatus } from "../controllers/gdpr.controller";
 
 // ---------------------------------------------------------------------------
 // Multer — temporary disk storage for avatar uploads
@@ -43,8 +38,14 @@ const avatarUpload = createFileUpload({
 
 
 const router = Router();
+export const accountRouter = Router();
 
 router.use(authenticate);
+accountRouter.use(authenticate);
+accountRouter.get(
+  "/deletion-status/:requestId",
+  asyncHandler(getDeletionStatus),
+);
 
 /**
  * @swagger

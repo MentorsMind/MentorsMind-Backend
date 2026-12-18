@@ -1,6 +1,6 @@
 ﻿import { Request, Response } from 'express';
 import { EmailWebhookService } from '../services/emailWebhook.service';
-import { Logger, logger } from "../utils/logger.utils";
+import { logger } from "../utils/logger.utils";
 
 export const EmailWebhookController = {
   /**
@@ -9,17 +9,22 @@ export const EmailWebhookController = {
    */
   async sendgrid(req: Request, res: Response): Promise<void> {
     try {
-      const signature = req.headers['x-twilio-email-event-webhook-signature'] as string || '';
-      const timestamp = req.headers['x-twilio-email-event-webhook-timestamp'] as string || '';
-      const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+      const signatureHeader = req.headers['x-twilio-email-event-webhook-signature'];
+      const timestampHeader = req.headers['x-twilio-email-event-webhook-timestamp'];
+      const signature = typeof signatureHeader === 'string' ? signatureHeader.trim() : '';
+      const timestamp = typeof timestampHeader === 'string' ? timestampHeader.trim() : '';
+      const rawBody = (req as any).rawBody ?? JSON.stringify(req.body ?? null);
 
-      if (signature && timestamp) {
-        const valid = EmailWebhookService.verifySendGridSignature(rawBody, signature, timestamp);
-        if (!valid) {
-          logger.warn('SendGrid webhook signature verification failed');
-          res.status(403).json({ error: 'Invalid signature' });
-          return;
-        }
+      if (!signature || !timestamp) {
+        res.status(401).json({ error: 'Missing signature or timestamp' });
+        return;
+      }
+
+      const valid = EmailWebhookService.verifySendGridSignature(rawBody, signature, timestamp);
+      if (!valid) {
+        logger.warn('SendGrid webhook signature verification failed');
+        res.status(403).json({ error: 'Invalid signature' });
+        return;
       }
 
       const events = Array.isArray(req.body) ? req.body : [req.body];
@@ -41,17 +46,24 @@ export const EmailWebhookController = {
     try {
       const sig = req.body?.signature;
 
-      if (sig?.timestamp && sig?.token && sig?.signature) {
-        const valid = EmailWebhookService.verifyMailgunSignature(
-          sig.timestamp,
-          sig.token,
-          sig.signature,
-        );
-        if (!valid) {
-          logger.warn('Mailgun webhook signature verification failed');
-          res.status(403).json({ error: 'Invalid signature' });
-          return;
-        }
+      if (
+        typeof sig?.timestamp !== 'string' || !sig.timestamp.trim() ||
+        typeof sig?.token !== 'string' || !sig.token.trim() ||
+        typeof sig?.signature !== 'string' || !sig.signature.trim()
+      ) {
+        res.status(401).json({ error: 'Missing signature fields' });
+        return;
+      }
+
+      const valid = EmailWebhookService.verifyMailgunSignature(
+        sig.timestamp,
+        sig.token,
+        sig.signature,
+      );
+      if (!valid) {
+        logger.warn('Mailgun webhook signature verification failed');
+        res.status(403).json({ error: 'Invalid signature' });
+        return;
       }
 
       const eventData = req.body?.['event-data'] || req.body;
