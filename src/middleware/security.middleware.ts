@@ -2,6 +2,7 @@ import helmet from 'helmet';
 import { Request, Response, NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
 import slowDown from 'express-slow-down';
+import crypto from 'crypto';
 import config from '../config';
 import { validationConfig } from '../config/validation.config';
 
@@ -127,7 +128,7 @@ import { sanitizeObject, detectAndLogSqlInjection, detectXSSAttempts, detectComm
 import { logger } from '../utils/logger.utils';
 
 export const sanitizeInput = (req: Request, res: Response, next: NextFunction): void => {
-  const requestId = req.headers['x-request-id'] as string || `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  const requestId = req.headers['x-request-id'] as string || `req_${Date.now()}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const clientIP = req.ip || req.connection.remoteAddress || 'unknown';
   
   try {

@@ -9,8 +9,21 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { randomUUID } from 'crypto';
 import { logger } from '../utils/logger.utils';
+import { createLimiter } from '../middleware/rate-limit.middleware';
 
 const router = Router();
+
+const sandboxRateLimit = createLimiter({
+  profile: {
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    message: "Too many sandbox requests, please try again later.",
+    scope: "sandbox",
+  },
+  keyStrategy: "ip",
+});
+
+router.use(sandboxRateLimit);
 
 const isSandboxEnabled = (): boolean => {
   return process.env.SANDBOX_MODE === 'true' && process.env.NODE_ENV !== 'production';
