@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { logger } from '../utils/logger.utils';
 import { redis } from '../config/redis';
 
@@ -50,18 +51,34 @@ function slidingWindowMemory(key: string, windowMs: number, max: number): Slidin
   return { allowed, current, remaining: Math.max(0, max - current), resetTime, limit: max };
 }
 
-// Periodically clean up stale keys to prevent memory leaks
-setInterval(() => {
-  const now = Date.now();
-  for (const entry of Array.from(memoryStore.entries())) {
-    const [key, entryValue] = entry;
+let memoryCleanupInterval: NodeJS.Timeout | null = null;
+
+function cleanupMemoryStore(now = Date.now()): void {
+  for (const [key, entryValue] of memoryStore.entries()) {
     const windowStart = now - entryValue.windowMs;
     entryValue.timestamps = entryValue.timestamps.filter((t) => t > windowStart);
     if (entryValue.timestamps.length === 0) {
       memoryStore.delete(key);
     }
   }
-}, 60_000);
+}
+
+function ensureMemoryCleanupInterval(): void {
+  if (memoryCleanupInterval) return;
+  memoryCleanupInterval = setInterval(() => {
+    cleanupMemoryStore();
+  }, 60_000);
+  memoryCleanupInterval.unref?.();
+}
+
+ensureMemoryCleanupInterval();
+
+export function stopRateLimiterCleanup(): void {
+  if (memoryCleanupInterval) {
+    clearInterval(memoryCleanupInterval);
+    memoryCleanupInterval = null;
+  }
+}
 
 // ─── Redis Store ──────────────────────────────────────────────────────────────
 
@@ -80,7 +97,7 @@ async function slidingWindowRedis(
 
   const pipeline = redis.pipeline();
   pipeline.zremrangebyscore(redisKey, '-inf', windowStart);
-  pipeline.zadd(redisKey, now, `${now}-${Math.random()}`);
+  pipeline.zadd(redisKey, now, `${now}-${randomUUID()}`);
   pipeline.zcard(redisKey);
   pipeline.zrange(redisKey, 0, 0, 'WITHSCORES');
   pipeline.pexpire(redisKey, windowMs);
@@ -120,6 +137,10 @@ const CATEGORY_LIMITS: Record<EndpointCategory, { max: number; windowMs: number 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 export class RateLimiterService {
+  static stop(): void {
+    stopRateLimiterCleanup();
+  }
+
   /**
    * Check and record a hit for the given key using a sliding window.
    * Uses Redis, falls back to in-memory if Redis fails.

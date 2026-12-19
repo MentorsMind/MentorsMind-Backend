@@ -26,14 +26,36 @@ interface MemEntry {
  */
 const memStore = new Map<string, MemEntry>();
 
-// Evict expired entries every minute
-setInterval(() => {
-  const now = Date.now();
-  for (const entry of Array.from(memStore.entries())) {
-    const [key, entryValue] = entry;
+const MEM_STORE_MAX_ENTRIES = 10_000;
+let memEvictionInterval: NodeJS.Timeout | null = null;
+
+function evictMemStore(now = Date.now()): void {
+  for (const [key, entryValue] of memStore.entries()) {
     if (entryValue.expiresAt <= now) memStore.delete(key);
   }
-}, 60_000);
+  while (memStore.size > MEM_STORE_MAX_ENTRIES) {
+    const oldestKey = memStore.keys().next().value;
+    if (!oldestKey) break;
+    memStore.delete(oldestKey);
+  }
+}
+
+function ensureMemEvictionInterval(): void {
+  if (memEvictionInterval) return;
+  memEvictionInterval = setInterval(() => {
+    evictMemStore();
+  }, 60_000);
+  memEvictionInterval.unref?.();
+}
+
+ensureMemEvictionInterval();
+
+export function stopCacheServiceMemoryEviction(): void {
+  if (memEvictionInterval) {
+    clearInterval(memEvictionInterval);
+    memEvictionInterval = null;
+  }
+}
 
 function memGet(key: string): string | null {
   const entry = memStore.get(key);
@@ -45,7 +67,9 @@ function memGet(key: string): string | null {
 }
 
 function memSet(key: string, value: string, ttlSeconds: number): void {
+  if (memStore.has(key)) memStore.delete(key);
   memStore.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+  evictMemStore();
 }
 
 function memDel(key: string): void {
@@ -150,6 +174,10 @@ function withCacheSpan<T>(
 // ─── Public Service ───────────────────────────────────────────────────────────
 
 export class CacheService {
+  static stop(): void {
+    stopCacheServiceMemoryEviction();
+  }
+
   /** Get a cached value, returns null on miss */
   static async get<T>(key: string): Promise<T | null> {
     try {

@@ -68,6 +68,9 @@ import { startPoolMonitor, stopPoolMonitor } from "./utils/pool-monitor.utils";
 import { stopPoolMonitoring } from "./config/database";
 import { stopAuthDebounceCleanup } from "./middleware/auth.middleware";
 import { stopAllSyncs as stopAllCalendarSyncs } from "./services/calendar-sync.service";
+import { AdvancedCacheService } from "./services/advanced-cache.service";
+import { stopCacheServiceMemoryEviction } from "./services/cache.service";
+import { stopRateLimiterCleanup } from "./services/rate-limiter.service";
 import { JwksService } from "./services/jwks.service";
 import { registerBookingProjectionHandlers } from "./events/booking.projections";
 import { ProjectionService } from "./services/projection.service";
@@ -222,7 +225,10 @@ async function shutdown(signal: string) {
   AssetExchangeService.stop();
   SorobanEscrowService.stopPendingEscrowMonitoring();
   keyRotationJob.stop();
+  stopRateLimiterCleanup();
+  stopCacheServiceMemoryEviction();
   await Promise.allSettled([
+    AdvancedCacheService.shutdown(),
     emailWorker.close(),
     paymentWorker.close(),
     escrowReleaseWorker.close(),

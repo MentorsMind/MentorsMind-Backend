@@ -217,6 +217,7 @@ class WriteBehindQueue {
   start(): void {
     if (this.flushInterval) return;
     this.flushInterval = setInterval(() => this.flush(), this.flushIntervalMs);
+    this.flushInterval.unref?.();
     logger.info('Write-behind queue started');
   }
 
@@ -292,14 +293,23 @@ const invalidationManager = new InvalidationRuleManager();
 
 // --- Main Service ---
 export class AdvancedCacheService {
+  private static metricsInterval: NodeJS.Timeout | null = null;
+
   static async initialize(): Promise<void> {
     writeBehindQueue.start();
-    setInterval(() => metricsTracker.updateSystemMetrics(), 60000);
+    if (!this.metricsInterval) {
+      this.metricsInterval = setInterval(() => metricsTracker.updateSystemMetrics(), 60000);
+      this.metricsInterval.unref?.();
+    }
     logger.info('Advanced cache service initialized');
   }
 
   static async shutdown(): Promise<void> {
     writeBehindQueue.stop();
+    if (this.metricsInterval) {
+      clearInterval(this.metricsInterval);
+      this.metricsInterval = null;
+    }
     logger.info('Advanced cache service shutdown');
   }
 
