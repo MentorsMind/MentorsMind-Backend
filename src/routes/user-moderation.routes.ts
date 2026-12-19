@@ -1,7 +1,12 @@
 import { Router } from "express";
 import { asyncHandler } from "../utils/asyncHandler.utils";
 import { authenticate } from "../middleware/auth.middleware";
+import { validate } from "../middleware/validation.middleware";
 import { ModerationController } from "../controllers/moderation.controller";
+import {
+  submitAppealAliasSchema,
+  submitAppealSchema,
+} from "../validators/schemas/moderation.schemas";
 
 const router = Router();
 
@@ -33,6 +38,7 @@ router.use(authenticate);
  */
 router.post(
   "/flags/:id/appeal",
+  validate(submitAppealSchema, 422),
   asyncHandler(ModerationController.submitAppeal),
 );
 
@@ -57,6 +63,7 @@ router.post(
  */
 router.post(
   "/appeals",
+  validate(submitAppealAliasSchema, 422),
   asyncHandler(async (req, res) => {
     // Alias for POST /flags/:id/appeal using a body-supplied flagId
     (req.params as any).id = req.body.flagId;

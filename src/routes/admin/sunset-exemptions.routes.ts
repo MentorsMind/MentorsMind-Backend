@@ -10,11 +10,29 @@
 
 import { Router } from "express";
 import { SunsetExemptionsController } from "../../controllers/sunset-exemptions.controller";
+import { validate } from "../../middleware/validation.middleware";
+import {
+  grantSunsetExemptionSchema,
+  listSunsetExemptionsSchema,
+  revokeSunsetExemptionSchema,
+} from "../../validators/schemas/admin.schemas";
 
 const router = Router();
 
-router.get("/", SunsetExemptionsController.list);
-router.post("/", SunsetExemptionsController.grant);
-router.delete("/:userId/:apiVersion", SunsetExemptionsController.revoke);
+router.get(
+  "/",
+  validate(listSunsetExemptionsSchema, 422),
+  SunsetExemptionsController.list,
+);
+router.post(
+  "/",
+  validate(grantSunsetExemptionSchema, 422),
+  SunsetExemptionsController.grant,
+);
+router.delete(
+  "/:userId/:apiVersion",
+  validate(revokeSunsetExemptionSchema, 422),
+  SunsetExemptionsController.revoke,
+);
 
 export default router;

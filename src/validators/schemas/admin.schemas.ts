@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { uuidSchema, shortTextSchema, longTextSchema } from './common.schemas';
+import { API_VERSIONS } from '../../config/api-versions.config';
 
 // ---------------------------------------------------------------------------
 // Params
@@ -36,6 +37,36 @@ export const rotateManagedKeySchema = z.object({
             'backup',
             'custom',
         ]),
+    }),
+});
+
+// ---------------------------------------------------------------------------
+// Sunset exemptions
+// ---------------------------------------------------------------------------
+
+const sunsetApiVersionSchema = z.enum(Object.keys(API_VERSIONS));
+
+export const listSunsetExemptionsSchema = z.object({
+    query: z.object({
+        version: sunsetApiVersionSchema.optional(),
+    }),
+});
+
+export const grantSunsetExemptionSchema = z.object({
+    body: z
+        .object({
+            userId: uuidSchema,
+            apiVersion: sunsetApiVersionSchema,
+            reason: shortTextSchema.nullable().optional(),
+            expiresAt: z.string().datetime().nullable().optional(),
+        })
+        .strict(),
+});
+
+export const revokeSunsetExemptionSchema = z.object({
+    params: z.object({
+        userId: uuidSchema,
+        apiVersion: sunsetApiVersionSchema,
     }),
 });
 

@@ -318,15 +318,18 @@ export const AuthController = {
       }
 
       const { deviceName, authenticatorAttachment, userVerification } = req.body;
-      const user = await UsersService.findPublicById(userId);
+      const user = await AuthService.findAuthUserById(userId);
       if (!user) {
         return res.status(404).json({ success: false, error: "User not found" });
       }
 
+      const profileName = [user.first_name, user.last_name]
+        .filter(Boolean)
+        .join(" ");
       const options = await WebAuthnService.generateRegistrationOptions({
         userId,
-        userName: (user as any).email || userId,
-        userDisplayName: (user as any).name || (user as any).email || userId,
+        userName: user.email || userId,
+        userDisplayName: profileName || user.email || userId,
         authenticatorAttachment,
         userVerification,
       });
@@ -429,7 +432,7 @@ export const AuthController = {
       }
 
       // Load user to get email + role for token generation
-      const user = await UsersService.findPublicById(userId);
+      const user = await AuthService.findAuthUserById(userId);
       if (!user) {
         return res.status(404).json({ success: false, error: "User not found" });
       }
@@ -437,9 +440,9 @@ export const AuthController = {
       const { TokenService } = await import("../services/token.service");
       const tokens = await TokenService.issueTokens(
         userId,
-        (user as any).email,
+        user.email,
         user.role || "user",
-        (user as any).user_tier || "free",
+        user.user_tier || "free",
         undefined,
         { ipAddress: extractIpAddress(req as any) },
         true, // mfaVerified — passkey counts as strong auth

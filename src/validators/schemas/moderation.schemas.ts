@@ -74,6 +74,26 @@ export const getAppealsSchema = z.object({
     }),
 });
 
+const appealReasonSchema = longTextSchema.min(1, 'Appeal reason is required');
+
+export const submitAppealSchema = z.object({
+    params: z.object({ id: uuidSchema }),
+    body: z
+        .object({
+            reason: appealReasonSchema,
+        })
+        .strict(),
+});
+
+export const submitAppealAliasSchema = z.object({
+    body: z
+        .object({
+            flagId: uuidSchema,
+            reason: appealReasonSchema,
+        })
+        .strict(),
+});
+
 export const resolveAppealSchema = z.object({
     params: z.object({ id: uuidSchema }),
     body: z

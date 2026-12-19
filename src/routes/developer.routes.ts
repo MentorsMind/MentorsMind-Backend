@@ -1,7 +1,12 @@
 import { Router } from "express";
 import { ApiKeyController } from "../controllers/api-key.controller";
 import { authenticate } from "../middleware/auth.middleware";
+import { validate } from "../middleware/validation.middleware";
 import { asyncHandler } from "../utils/asyncHandler.utils";
+import {
+  createApiKeySchema,
+  revokeApiKeySchema,
+} from "../validators/schemas/developer.schemas";
 
 const router = Router();
 
@@ -30,7 +35,12 @@ const router = Router();
  *       201:
  *         description: API key created (plain key shown once)
  */
-router.post("/keys", authenticate, asyncHandler(ApiKeyController.create));
+router.post(
+  "/keys",
+  authenticate,
+  validate(createApiKeySchema, 422),
+  asyncHandler(ApiKeyController.create),
+);
 
 /**
  * @swagger
@@ -68,6 +78,7 @@ router.get("/keys", authenticate, asyncHandler(ApiKeyController.list));
 router.delete(
   "/keys/:id/revoke",
   authenticate,
+  validate(revokeApiKeySchema, 422),
   asyncHandler(ApiKeyController.revoke),
 );
 
