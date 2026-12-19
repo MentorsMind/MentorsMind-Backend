@@ -12,9 +12,9 @@ function main() {
   const prefixMap = new Map<string, string[]>();
 
   for (const file of files) {
-    const match = file.match(/^(\d+)_/);
+    const match = file.match(/^(\d{3})_/);
     if (!match) {
-      console.error(`Invalid migration filename format: ${file}`);
+      console.error(`Invalid migration filename format (expected NNN_name.sql): ${file}`);
       process.exit(1);
     }
     const prefix = match[1];
