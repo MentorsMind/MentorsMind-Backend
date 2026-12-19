@@ -11,7 +11,13 @@ import { tracingMiddleware } from "./middleware/tracing.middleware";
 import { requestLoggerMiddleware } from "./middleware/request-logger.middleware";
 import { requestTimeoutMiddleware } from "./middleware/request-timeout.middleware";
 import { distributedGeneralLimiter } from "./middleware/distributed-rate-limit.middleware";
+import { smartCdnHeaders } from "./middleware/smart-cdn-headers.middleware";
+import { elkLoggingMiddleware } from "./middleware/elk-logging.middleware";
+import { queryPerformanceMiddleware } from "./middleware/query-performance.middleware";
+import "./middleware/queryLogger";
 import { dbHealthMiddleware } from "./middleware/db-health.middleware";
+import { dbCircuitBreakerMiddleware } from "./middleware/db-circuit-breaker.middleware";
+import { ConnectionMonitorMiddleware } from "./middleware/connection-monitor.middleware";
 import { errorHandler } from "./middleware/errorHandler";
 import { notFoundHandler } from "./middleware/notFoundHandler";
 import { swaggerOptions } from "./config/swagger";
@@ -43,6 +49,7 @@ import {
 const app: Application = express();
 const { apiVersion } = config.server;
 const resolvedApiVersion = apiVersion || CURRENT_VERSION;
+const connectionMonitor = new ConnectionMonitorMiddleware();
 
 // Disable X-Powered-By header to prevent technology stack disclosure
 // This mitigates information disclosure vulnerabilities
@@ -58,6 +65,7 @@ app.use(tracingMiddleware);
 app.use(blocklistMiddleware);
 
 // DB pool health & circuit breaker
+app.use(dbCircuitBreakerMiddleware);
 app.use(dbHealthMiddleware as any);
 
 // Security middleware
@@ -67,6 +75,11 @@ app.use(requestLoggerMiddleware);
 app.use(requestTimeoutMiddleware());
 app.use(memoryMonitorMiddleware());
 startMemoryMonitoring();
+if (process.env.ELK_ENABLED === "true") {
+  app.use(elkLoggingMiddleware());
+}
+app.use(connectionMonitor.monitor());
+app.use(queryPerformanceMiddleware());
 
 // i18n middleware (after request logger, before other middleware)
 app.use(i18nMiddleware);
@@ -83,6 +96,7 @@ app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 
 app.use(sanitizeInput);
+app.use(smartCdnHeaders());
 app.use(distributedGeneralLimiter);
 app.use(metricsMiddleware);
 app.use(versioningMiddleware);
