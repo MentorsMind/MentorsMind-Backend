@@ -4,7 +4,7 @@ import { UsersService } from '../services/users.service';
 import { TokenService } from '../services/token.service';
 import { SessionManagerService } from '../services/sessionManager.service';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
-import pool from '../config/database';
+import { ControllerQueryService as pool } from '../services/controller-query.service';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { AuditLogService, extractIpAddress } from '../services/auditLog.service';

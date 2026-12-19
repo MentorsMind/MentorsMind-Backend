@@ -179,7 +179,6 @@ jobs:
 
       - name: Rollback test (migrate:down)
         run: pnpm run migrate:down -- --count 9999
-        continue-on-error: true
 
   # ───────────────────────────────────────────────────────────────────────────
   # 3. Security scan — OWASP ZAP baseline + security headers gate (issue #785)

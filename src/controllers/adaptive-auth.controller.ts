@@ -5,7 +5,7 @@ import { RiskEngineService } from "../services/risk-engine.service";
 import { BehavioralBiometricsService } from "../services/behavioral-biometrics.service";
 import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import { AdaptiveAuthRequest } from "../middleware/adaptive-auth.middleware";
-import pool from "../config/database";
+import { ControllerQueryService as pool } from "../services/controller-query.service";
 import { DateTime } from "luxon";
 import { routeParam } from "../utils/route-params.utils";
 

@@ -17,7 +17,7 @@
 
 import { Response } from "express";
 import { z } from "zod";
-import pool from "../config/database";
+import { ControllerQueryService as pool } from "../services/controller-query.service";
 import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import { ResponseUtil } from "../utils/response.utils";
 import { anonymizeIp } from "../utils/sanitization.utils";

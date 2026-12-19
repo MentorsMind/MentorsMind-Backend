@@ -4,7 +4,7 @@ import { TranscriptionService } from '../services/transcription.service';
 import { transcriptionQueue } from '../queues/transcription.queue';
 import { ResponseUtil } from '../utils/response.utils';
 import { asyncHandler } from '../utils/asyncHandler.utils';
-import pool from '../config/database';
+import { ControllerQueryService as pool } from '../services/controller-query.service';
 import { Logger, logger } from "../utils/logger.utils";
 
 export const TranscriptionController = {

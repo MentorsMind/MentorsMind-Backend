@@ -7,7 +7,7 @@ import { AuditLogService, extractIpAddress } from '../services/auditLog.service'
 import { OAuthService } from '../services/oauth.service';
 import oauthConfig from '../config/oauth.config';
 import { Logger, logger } from "../utils/logger.utils";
-import pool from '../config/database';
+import { ControllerQueryService as pool } from '../services/controller-query.service';
 
 export const OAuthController = {
     /**
