@@ -58,7 +58,8 @@ export const AuthService = {
       throw createError(ErrorCode.AUTH_EMAIL_ALREADY_REGISTERED, 409);
     }
 
-    const salt = await bcrypt.genSalt(10);
+    const bcryptRounds = Number(env.BCRYPT_ROUNDS);
+    const salt = await bcrypt.genSalt(bcryptRounds);
     const passwordHash = await bcrypt.hash(password, salt);
 
     const defaultPreferences = {
